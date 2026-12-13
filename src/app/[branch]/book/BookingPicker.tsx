@@ -225,6 +225,13 @@ export function BookingPicker({ branch, dates, schedule, initial, utm, requestId
                         <span>
                           <span className="tag mut block">{c.code}</span>
                           <span className="text-lg font-bold">{c.name}</span>
+                          {c.has_camera ? (
+                            <span className="mt-1 block text-xs text-dq-cyan">
+                              🎥 Có camera ghi hình · +{vnd(c.camera_fee_per_hour)}đ/giờ
+                            </span>
+                          ) : (
+                            <span className="mt-1 block text-xs text-dq-mut">Không camera</span>
+                          )}
                         </span>
                         <span className="text-right">
                           {price === null ? (
@@ -261,6 +268,7 @@ export function BookingPicker({ branch, dates, schedule, initial, utm, requestId
                     {courts.map((c) => (
                       <th key={c.id} className="py-1 font-mono font-semibold text-dq-cyan">
                         {c.code}
+                        {c.has_camera ? <span title="Sân có camera"> 🎥</span> : null}
                       </th>
                     ))}
                   </tr>
@@ -316,6 +324,15 @@ export function BookingPicker({ branch, dates, schedule, initial, utm, requestId
                 <Field name="phone" label="Số điện thoại" type="tel" autoComplete="tel" inputMode="tel" required />
                 <Field name="email" label="Email (không bắt buộc)" type="email" autoComplete="email" />
               </div>
+              {selectedCourt.has_camera ? (
+                <label className="flex items-start gap-2 rounded-xl border border-dq-cyan/40 bg-dq-cyan/5 p-3 text-sm">
+                  <input type="checkbox" name="recordingConsent" required className="mt-0.5 accent-dq-cyan" />
+                  <span>
+                    <b className="text-dq-cyan">🎥 Sân có camera.</b> Tôi đồng ý được ghi hình trong giờ chơi đã đặt. Ghi hình bắt đầu khi
+                    tôi check-in trên trang vé; video chỉ gửi cho người đặt qua liên kết riêng và tự xóa sau 48 giờ.
+                  </span>
+                </label>
+              ) : null}
               {state.error && (
                 <p role="alert" className="alert bad">
                   {state.error}

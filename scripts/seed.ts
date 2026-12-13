@@ -132,6 +132,13 @@ async function main() {
   const devAdmin = process.env.NODE_ENV !== "production";
   if (devAdmin) await upsertUser("admin", "admin", "owner");
 
+  // Chi nhánh A: 2 sân có camera ghi hình, phụ phí 50.000đ/giờ.
+  conn
+    .prepare(
+      "UPDATE courts SET has_camera = 1, camera_fee_per_hour = 50000 WHERE code IN ('A01', 'A02') AND branch_id = (SELECT id FROM branches WHERE code = 'A')",
+    )
+    .run();
+
   const credFile = path.join(path.dirname(DB_PATH), "seed-credentials.txt");
   writeFileSync(
     credFile,

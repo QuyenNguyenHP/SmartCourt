@@ -75,17 +75,18 @@ export function getBranchById(id: string): Branch | null {
   return (db().prepare(`SELECT ${BRANCH_COLUMNS} FROM branches WHERE id = ?`).get(id) as Branch | undefined) ?? null;
 }
 
-export type Court = { id: string; code: string; name: string };
+export type Court = { id: string; code: string; name: string; has_camera: number; camera_fee_per_hour: number };
 
 /** Sân đang hoạt động vào một ngày (bỏ sân chưa mở hoặc đã ngừng). */
 export function listCourts(branchId: string, date: string): Court[] {
   return db()
     .prepare(
-      `SELECT id, code, name FROM courts
+      `SELECT id, code, name, has_camera, camera_fee_per_hour FROM courts
        WHERE branch_id = ? AND opened_on <= ? AND (closed_on IS NULL OR closed_on > ?)
        ORDER BY sort_order, code`,
     )
-    .all(branchId, date, date) as Court[];
+    .all(branchId, date, date)
+    .map((r) => ({ ...(r as Court) }));
 }
 
 /** Giờ mở cửa của một ngày, tính cả ngày lễ / ngoại lệ. null = đóng cửa. */
@@ -145,8 +146,9 @@ function pricePerHour(rules: PriceRule[], courtId: string, weekday: number, time
 export type QuoteSlot = {
   slot_start: string; // ISO UTC
   local: string; // 'HH:MM'
-  price_per_hour: number;
+  price_per_hour: number; // đã gồm phụ phí camera nếu có
   price: number;
+  camera_fee_per_hour?: number;
 };
 
 export type Quote = {
@@ -173,6 +175,7 @@ export function quote(
   start: string,
   end: string,
   now: Date = new Date(),
+  opts: { staff?: boolean } = {},
 ): Quote {
   if (!isValidDate(date) || !isValidTime(start) || !isValidTime(end)) {
     throw new BookingError("INVALID_INPUT", "Ngày hoặc giờ không hợp lệ.");
@@ -181,9 +184,12 @@ export function quote(
   if (!court) throw new BookingError("COURT_NOT_FOUND", "Sân không tồn tại hoặc chưa hoạt động ngày này.");
 
   const today = localNow(branch.timezone, now).date;
-  if (date < today) throw new BookingError("IN_PAST", "Không thể đặt cho ngày đã qua.");
-  if (date > addDays(today, BOOKING_WINDOW_DAYS - 1)) {
-    throw new BookingError("TOO_FAR", `Chỉ nhận đặt trước tối đa ${BOOKING_WINDOW_DAYS} ngày.`);
+  // Nhân viên nhập lịch cố định được ghi cả buổi đã qua trong kỳ và đặt xa hơn 14 ngày.
+  if (!opts.staff) {
+    if (date < today) throw new BookingError("IN_PAST", "Không thể đặt cho ngày đã qua.");
+    if (date > addDays(today, BOOKING_WINDOW_DAYS - 1)) {
+      throw new BookingError("TOO_FAR", `Chỉ nhận đặt trước tối đa ${BOOKING_WINDOW_DAYS} ngày.`);
+    }
   }
 
   const window = openingWindow(branch.id, date);
@@ -203,20 +209,23 @@ export function quote(
   }
 
   const startsAt = zonedToUtc(date, start, branch.timezone);
-  if (startsAt.getTime() <= now.getTime()) throw new BookingError("IN_PAST", "Giờ bắt đầu đã qua.");
+  if (!opts.staff && startsAt.getTime() <= now.getTime()) throw new BookingError("IN_PAST", "Giờ bắt đầu đã qua.");
 
   const rules = priceRules(branch.id, date);
   const weekday = weekdayOf(date);
   const slots: QuoteSlot[] = [];
   for (let m = startMin; m < endMin; m += step) {
     const local = minutesToTime(m);
-    const pph = pricePerHour(rules, court.id, weekday, local);
-    if (pph === null) throw new BookingError("NO_PRICE", `Chưa có giá cho khung ${local}. Liên hệ chi nhánh.`);
+    const base = pricePerHour(rules, court.id, weekday, local);
+    if (base === null) throw new BookingError("NO_PRICE", `Chưa có giá cho khung ${local}. Liên hệ chi nhánh.`);
+    const camera = court.has_camera ? court.camera_fee_per_hour : 0;
+    const pph = base + camera;
     slots.push({
       slot_start: zonedToUtc(date, local, branch.timezone).toISOString(),
       local,
       price_per_hour: pph,
       price: Math.round((pph * step) / 60),
+      ...(camera ? { camera_fee_per_hour: camera } : {}),
     });
   }
 
@@ -281,7 +290,8 @@ export function daySchedule(branch: Branch, date: string, now: Date = new Date()
         const t = takenMap.get(`${c.id}|${startIso}`);
         const state: CellState =
           t === "SOLD" ? "sold" : t === "HELD" ? "held" : t === "MAINTENANCE" ? "maintenance" : "free";
-        const pph = pricePerHour(rules, c.id, weekday, time);
+        const base = pricePerHour(rules, c.id, weekday, time);
+        const pph = base === null ? null : base + (c.has_camera ? c.camera_fee_per_hour : 0);
         return {
           time,
           state: state === "free" && new Date(startIso).getTime() <= nowMs ? "past" : state,

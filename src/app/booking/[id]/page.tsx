@@ -15,11 +15,14 @@ import {
 import { changeTimeAction } from "./actions";
 import { PublicShell } from "@/components/brand";
 import { AutoRefresh, Countdown } from "./Live";
+import { PaymentPanel } from "./PaymentPanel";
+import { VideoPanel } from "./VideoPanel";
+import { videoState } from "@/lib/recording";
 
 export const metadata: Metadata = { title: "Đơn đặt sân", robots: { index: false, follow: false } };
 
 const STATUS: Record<BookingStatus, { label: string; dot: string }> = {
-  HELD: { label: "Đang giữ chỗ · chờ xác nhận", dot: "warn pulse" },
+  HELD: { label: "Đang giữ chỗ · chờ thanh toán", dot: "warn pulse" },
   CONFIRMED: { label: "Đã xác nhận", dot: "" },
   CANCELLED: { label: "Đã hủy", dot: "off" },
   EXPIRED: { label: "Hết hạn giữ chỗ", dot: "off" },
@@ -53,6 +56,8 @@ async function BookingDetail({ params, searchParams }: PageProps<"/booking/[id]"
   const minutes = (new Date(booking.ends_at).getTime() - new Date(booking.starts_at).getTime()) / 60000;
   const status = STATUS[booking.status];
   const held = booking.status === "HELD" && booking.hold_expires_at;
+  const video = booking.status === "CONFIRMED" ? videoState(booking.id) : null;
+  const videoLive = video && ["checkin_open", "waiting", "recording", "processing"].includes(video.kind);
 
   // Gộp các ô liền nhau cùng đơn giá để hiển thị gọn.
   const step = branch.slot_minutes;
@@ -68,7 +73,8 @@ async function BookingDetail({ params, searchParams }: PageProps<"/booking/[id]"
 
   return (
     <div className="space-y-4">
-      {held && <AutoRefresh seconds={15} />}
+      {held && <AutoRefresh seconds={5} />}
+      {videoLive && <AutoRefresh seconds={20} />}
 
       {/* Vé */}
       <article className="panel accent rise overflow-hidden p-0">
@@ -107,9 +113,17 @@ async function BookingDetail({ params, searchParams }: PageProps<"/booking/[id]"
               </p>
             </div>
             <p className="mt-1 text-xs text-dq-mut">
-              Nhân viên chi nhánh sẽ liên hệ để xác nhận và hướng dẫn thanh toán. Hết giờ, sân sẽ mở lại cho người khác.
+              Chuyển khoản trước khi hết giờ để giữ sân. Hết giờ, sân sẽ mở lại cho người khác.
             </p>
           </div>
+        )}
+        {held && <PaymentPanel bookingId={booking.id} token={token ?? ""} failed={sp.pay_error === "1"} />}
+        {video && (
+          <VideoPanel
+            bookingId={booking.id}
+            token={token ?? ""}
+            error={typeof sp.checkin_error === "string" ? sp.checkin_error : undefined}
+          />
         )}
 
         {/* đường xé vé */}
@@ -171,7 +185,7 @@ async function BookingDetail({ params, searchParams }: PageProps<"/booking/[id]"
       <section className="panel text-sm">
         <p className="tag">Chính sách</p>
         <ul className="mt-2 space-y-1.5 text-dq-mut">
-          <li>· Đơn chỉ có hiệu lực sau khi chi nhánh xác nhận.</li>
+          <li>· Đơn có hiệu lực khi đã chuyển khoản thành công hoặc chi nhánh xác nhận.</li>
           <li>· Đổi giờ miễn phí trước khi xác nhận. Sau xác nhận, liên hệ chi nhánh để đổi hoặc hủy.</li>
           <li>· Chính sách hủy, hoàn tiền và trời mưa: chi nhánh sẽ cập nhật.</li>
         </ul>

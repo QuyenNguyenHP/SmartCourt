@@ -7,8 +7,10 @@ import { expireHolds, listBookings, listPendingHolds, PAYMENT_LABEL, type Bookin
 import { db } from "@/lib/db";
 import { listCourts } from "@/lib/schedule";
 import { addDays, formatDateVi, localNow, utcToLocal, WEEKDAY_SHORT, zonedToUtc } from "@/lib/time";
-import { cancelAction, confirmAction } from "../actions";
-import { AutoRefresh, BookingActions } from "../ui";
+import { cancelAction, confirmAction, resolvePaymentAction, staffCheckInAction } from "../actions";
+import { ActionForm, AutoRefresh, BookingActions } from "../ui";
+import { checkinOpensAt, recordingCourts } from "@/lib/recording";
+import { activeProvider, listReviewItems } from "@/lib/payments";
 
 export const metadata: Metadata = { title: "Hôm nay" };
 
@@ -57,8 +59,28 @@ async function Today() {
         .all(...ids, nowIso, new Date(now.getTime() - 30 * 60000).toISOString()) as { court_id: string }[]
     ).map((r) => r.court_id),
   );
+  const recordingNow = recordingCourts();
+  const camInfo = new Map(
+    (
+      db()
+        .prepare(
+          `SELECT b.id, b.checked_in_at, b.recording_consent, c.has_camera FROM bookings b JOIN courts c ON c.id = b.court_id
+           WHERE b.branch_id IN (${marks}) AND b.starts_at >= ? AND b.starts_at < ?`,
+        )
+        .all(...ids, dayStart, dayEnd) as { id: string; checked_in_at: string | null; recording_consent: number; has_camera: number }[]
+    ).map((r) => [r.id, { ...r }]),
+  );
   const allCourts = branches.flatMap((b) => listCourts(b.id, local.date).map((c) => ({ ...c, branch: b })));
   const canBook = branches.some((b) => CAN.bookings.includes(b.role));
+  const review = listReviewItems(ids, ctx.isOwner);
+  const awaitingTransfer = new Set(
+    (
+      db()
+        .prepare(`SELECT booking_id FROM payment_requests WHERE status = 'PENDING' AND expires_at > ?`)
+        .all(nowIso) as { booking_id: string }[]
+    ).map((r) => r.booking_id),
+  );
+  const provider = activeProvider();
 
   return (
     <>
@@ -121,6 +143,39 @@ async function Today() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="space-y-4">
+          {/* Chuyển khoản cần đối soát */}
+          {review.length > 0 && (
+            <section className="panel" style={{ borderColor: "rgba(255,93,108,.5)" }}>
+              <div className="flex items-center justify-between">
+                <p className="tag text-dq-bad">Chuyển khoản cần đối soát</p>
+                <span className="chip bad">{review.length}</span>
+              </div>
+              <ul className="mt-2 divide-y divide-dashed divide-dq-line">
+                {review.map((r) => (
+                  <li key={r.id} className="grid gap-2 py-3 sm:grid-cols-[1fr_280px]">
+                    <div className="min-w-0 text-sm">
+                      <p className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-semibold text-dq-cyan">{vnd(r.amount ?? 0)}đ</span>
+                        {r.booking_code && <span className="chip">{r.booking_code}</span>}
+                        <span className="font-mono text-xs text-dq-mut">{r.reference}</span>
+                      </p>
+                      <p className="mt-1 text-dq-bad">{r.reason}</p>
+                      <p className="text-xs text-dq-mut">
+                        {r.customer_name ? `${r.customer_name} · ${r.customer_phone} · ` : ""}
+                        <span className="font-mono">{utcToLocal(r.received_at, TZ).time}</span> {formatDateVi(utcToLocal(r.received_at, TZ).date)}
+                      </p>
+                    </div>
+                    <ActionForm action={resolvePaymentAction} className="flex gap-2">
+                      <input type="hidden" name="id" value={r.id} />
+                      <input name="resolution" required placeholder="Đã hoàn / đổi giờ / đã đối chiếu" className="field py-1.5 text-sm" />
+                      <button className="btn sm shrink-0">Xong</button>
+                    </ActionForm>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {/* Chờ xác nhận */}
           <section className={`panel ${pending.length ? "warn" : ""}`}>
             <div className="flex items-center justify-between">
@@ -144,6 +199,7 @@ async function Today() {
                             {WEEKDAY_SHORT[w.weekday]} {formatDateVi(w.date).slice(0, 5)} · {w.range}
                           </span>
                           <span className="font-mono font-semibold text-dq-cyan">{vnd(b.total_amount)}đ</span>
+                          {awaitingTransfer.has(b.id) && <span className="chip warn">Chờ chuyển khoản</span>}
                         </p>
                         <p className="mt-1">
                           {b.customer_name} ·{" "}
@@ -205,8 +261,15 @@ async function Today() {
                         }`}
                       >
                         <div className="flex items-center justify-between">
-                          <span className="font-mono text-base font-semibold">{c.code}</span>
-                          <span className={`dot ${maint ? "bad" : current ? "" : "off"}`} />
+                          <span className="font-mono text-base font-semibold">
+                            {c.code}
+                            {c.has_camera ? <span title="Sân có camera"> 🎥</span> : null}
+                          </span>
+                          {recordingNow.has(c.id) ? (
+                            <span className="font-mono text-[10px] font-semibold text-dq-bad">● REC</span>
+                          ) : (
+                            <span className={`dot ${maint ? "bad" : current ? "" : "off"}`} />
+                          )}
                         </div>
                         {maint ? (
                           <p className="mt-1 text-xs text-dq-bad">Bảo trì</p>
@@ -225,13 +288,14 @@ async function Today() {
                 </div>
                 {list.length > 0 && (
                   <div className="mt-3 overflow-x-auto">
-                    <table className="dq-table min-w-[34rem]">
+                    <table className="dq-table min-w-[40rem]">
                       <thead>
                         <tr>
                           <th>Giờ</th>
                           <th>Sân</th>
                           <th>Khách</th>
                           <th>Trạng thái</th>
+                          <th>Check-in</th>
                           <th className="r">Tiền</th>
                         </tr>
                       </thead>
@@ -247,6 +311,9 @@ async function Today() {
                               <span className={`chip ${b.status === "CONFIRMED" ? "ok" : "warn"}`}>
                                 {b.status === "CONFIRMED" ? "Đã xác nhận" : "Đang giữ"}
                               </span>
+                            </td>
+                            <td>
+                              <CheckInCell b={b} info={camInfo.get(b.id)} now={now} canBook={canBook} />
                             </td>
                             <td className="v">{vnd(b.total_amount)}</td>
                           </tr>
@@ -274,6 +341,11 @@ async function Today() {
                   ⛔ Khóa sân bảo trì
                 </Link>
               )}
+              {canBook && (
+                <Link href="/admin/series" className="btn justify-start">
+                  ↻ Thêm lịch cố định
+                </Link>
+              )}
               <Link href="/admin/expenses" className="btn justify-start">
                 ₫ Ghi chi phí
               </Link>
@@ -282,7 +354,8 @@ async function Today() {
               </Link>
             </div>
             <p className="mt-3 text-xs text-dq-mut">
-              Đổi sân, gia hạn, check-in QR và cảnh báo thiết bị có ở mốc M3–M4.
+              Chuyển khoản tự xác nhận: {provider === "payos" ? "payOS đang bật" : "chế độ thử (chưa cấu hình payOS)"}. Đổi sân, gia hạn,
+              check-in QR có ở mốc sau.
             </p>
           </section>
 
@@ -315,6 +388,37 @@ async function Today() {
         </aside>
       </div>
     </>
+  );
+}
+
+function CheckInCell({
+  b,
+  info,
+  now,
+  canBook,
+}: {
+  b: BookingView;
+  info?: { checked_in_at: string | null; recording_consent: number; has_camera: number };
+  now: Date;
+  canBook: boolean;
+}) {
+  if (b.status !== "CONFIRMED" || !info) return <span className="text-dq-mut">–</span>;
+  if (info.checked_in_at) {
+    return <span className="chip ok">{info.has_camera && info.recording_consent ? "🎥 Đã vào" : "Đã vào"}</span>;
+  }
+  const nowIso = now.toISOString();
+  const open = nowIso >= checkinOpensAt(b.starts_at) && nowIso < b.ends_at;
+  if (!open || !canBook) return <span className="text-xs text-dq-mut">{nowIso >= b.ends_at ? "Không đến" : "Chưa tới giờ"}</span>;
+  return (
+    <ActionForm action={staffCheckInAction} className="flex items-center gap-2">
+      <input type="hidden" name="id" value={b.id} />
+      {info.has_camera && !info.recording_consent ? (
+        <label className="flex items-center gap-1 text-xs" title="Khách đồng ý ghi hình">
+          <input type="checkbox" name="consent" className="accent-dq-cyan" /> 🎥
+        </label>
+      ) : null}
+      <button className="btn sm">Check-in</button>
+    </ActionForm>
   );
 }
 

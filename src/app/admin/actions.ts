@@ -14,6 +14,9 @@ import {
 import { requireUser, roleAt } from "@/lib/auth";
 import { adminContext, CAN, requireRole } from "@/lib/admin";
 import { addExpense, deleteExpense, type ExpenseCategory } from "@/lib/expenses";
+import { cancelSeries, createSeries, previewSeries } from "@/lib/series";
+import { resolveReviewItem } from "@/lib/payments";
+import { checkIn } from "@/lib/recording";
 import { BookingError, getBranchById } from "@/lib/schedule";
 import { db } from "@/lib/db";
 import { newId } from "@/lib/crypto";
@@ -168,5 +171,123 @@ export async function deleteExpenseAction(_prev: AdminActionState, form: FormDat
     else if (!ctx.isOwner) throw new BookingError("FORBIDDEN", "Chỉ chủ chuỗi xóa được chi phí chung toàn chuỗi.");
     deleteExpense(id, ctx.user.id, get(form, "reason") || "Xóa từ trang chi phí");
     return "Đã xóa khoản chi";
+  });
+}
+
+// ---------- Lịch cố định ----------
+
+function seriesInputFrom(form: FormData, ctx: Awaited<ReturnType<typeof adminContext>>) {
+  const branch = getBranchById(get(form, "branchId"));
+  if (!branch) throw new BookingError("BRANCH_NOT_FOUND", "Không tìm thấy chi nhánh.");
+  requireRole(ctx, branch.id, CAN.bookings);
+  const start = get(form, "start");
+  const dur = Number(get(form, "duration"));
+  if (!isValidTime(start) || !Number.isInteger(dur) || dur <= 0) throw new BookingError("INVALID_INPUT", "Chọn giờ và thời lượng.");
+  const endMin = Number(start.slice(0, 2)) * 60 + Number(start.slice(3)) + dur;
+  const end = `${String(Math.floor(endMin / 60)).padStart(2, "0")}:${String(endMin % 60).padStart(2, "0")}`;
+  const pkg = get(form, "packageAmount").replace(/[.,\s]/g, "");
+  const paid = get(form, "method");
+  return {
+    branch,
+    courtId: get(form, "courtId"),
+    weekdays: form.getAll("weekday").map((v) => Number(v)),
+    start,
+    end,
+    startsOn: get(form, "startsOn"),
+    endsOn: get(form, "endsOn"),
+    customer: { name: get(form, "name"), phone: get(form, "phone") },
+    packageAmount: pkg ? Number(pkg) : null,
+    payment: paid ? { method: method(form) } : null,
+    note: get(form, "note"),
+    createdBy: ctx.user.id,
+  };
+}
+
+export async function seriesAction(_prev: AdminActionState, form: FormData): Promise<AdminActionState> {
+  try {
+    const ctx = await adminContext();
+    const input = seriesInputFrom(form, ctx);
+    const vnd = (n: number) => n.toLocaleString("vi-VN");
+    if (get(form, "intent") === "preview") {
+      const p = previewSeries(input);
+      const clash = p.conflicts.length
+        ? ` Trùng ${p.conflicts.length} buổi: ${p.conflicts
+            .slice(0, 8)
+            .map((c) => `${c.date.slice(8)}/${c.date.slice(5, 7)} (${c.reason})`)
+            .join(", ")}${p.conflicts.length > 8 ? "…" : ""}.`
+        : " Không có buổi trùng.";
+      if (p.ok.length === 0) return { error: `Không có buổi nào đặt được.${clash}`, nonce: newId(6) };
+      return { ok: `Sẽ tạo ${p.ok.length} buổi, tổng ${vnd(p.total)}đ.${clash}`, nonce: newId(6) };
+    }
+    const r = createSeries(input, { skipConflicts: form.get("skipConflicts") === "on" });
+    refresh();
+    return {
+      ok: `Đã tạo lịch ${r.code}: ${r.created} buổi, ${vnd(r.total)}đ${r.skipped.length ? `, bỏ qua ${r.skipped.length} ngày trùng` : ""}.`,
+      nonce: newId(6),
+    };
+  } catch (err) {
+    if (err instanceof BookingError) return { error: err.message, nonce: newId(6) };
+    throw err;
+  }
+}
+
+export async function cancelSeriesAction(_prev: AdminActionState, form: FormData): Promise<AdminActionState> {
+  return run(async () => {
+    const ctx = await adminContext();
+    const id = get(form, "id");
+    const s = db().prepare("SELECT branch_id FROM booking_series WHERE id = ?").get(id) as { branch_id: string } | undefined;
+    if (!s) throw new BookingError("NOT_FOUND", "Không tìm thấy lịch cố định.");
+    requireRole(ctx, s.branch_id, CAN.bookings);
+    const r = cancelSeries(id, get(form, "fromDate"), ctx.user.id, get(form, "reason"));
+    return `Đã dừng lịch, hủy ${r.cancelled} buổi chưa diễn ra.`;
+  });
+}
+
+// ---------- Đối soát chuyển khoản ----------
+
+export async function resolvePaymentAction(_prev: AdminActionState, form: FormData): Promise<AdminActionState> {
+  return run(async () => {
+    const ctx = await adminContext();
+    const id = get(form, "id");
+    const e = db().prepare("SELECT branch_id FROM payment_events WHERE id = ?").get(id) as { branch_id: string | null } | undefined;
+    if (!e) throw new BookingError("NOT_FOUND", "Không tìm thấy giao dịch.");
+    if (e.branch_id) requireRole(ctx, e.branch_id, [...CAN.bookings, "accountant"]);
+    else if (!ctx.isOwner) throw new BookingError("FORBIDDEN", "Giao dịch không khớp đơn: chỉ chủ chuỗi xử lý.");
+    resolveReviewItem(id, ctx.user.id, get(form, "resolution"));
+    return "Đã ghi nhận cách xử lý";
+  });
+}
+
+// ---------- Sân & camera ----------
+
+export async function courtCameraAction(_prev: AdminActionState, form: FormData): Promise<AdminActionState> {
+  return run(async () => {
+    const ctx = await adminContext();
+    const id = get(form, "courtId");
+    const c = db().prepare("SELECT branch_id, code FROM courts WHERE id = ?").get(id) as { branch_id: string; code: string } | undefined;
+    if (!c) throw new BookingError("COURT_NOT_FOUND", "Không tìm thấy sân.");
+    requireRole(ctx, c.branch_id, CAN.courts);
+    const hasCamera = form.get("hasCamera") === "on";
+    const fee = Number(get(form, "fee").replace(/[.,\s]/g, "") || "0");
+    if (!Number.isInteger(fee) || fee < 0 || fee > 1_000_000) throw new BookingError("INVALID_INPUT", "Phụ phí camera không hợp lệ.");
+    const source = get(form, "source").slice(0, 300) || null;
+    if (source && !/^rtsps?:\/\//i.test(source)) throw new BookingError("INVALID_INPUT", "Địa chỉ camera phải bắt đầu bằng rtsp://");
+    const now = new Date().toISOString();
+    db()
+      .prepare("UPDATE courts SET has_camera = ?, camera_fee_per_hour = ?, camera_source = ? WHERE id = ?")
+      .run(hasCamera ? 1 : 0, hasCamera ? fee : 0, source, id);
+    db()
+      .prepare("INSERT INTO audit_logs (id, user_id, branch_id, action, entity, entity_id, data, created_at) VALUES (?, ?, ?, 'court.camera', 'court', ?, ?, ?)")
+      .run(newId(), ctx.user.id, c.branch_id, id, JSON.stringify({ hasCamera, fee, source: source ? "set" : null }), now);
+    return hasCamera ? `${c.code}: có camera, phụ phí ${fee.toLocaleString("vi-VN")}đ/giờ` : `${c.code}: không có camera`;
+  });
+}
+
+/** Nhân viên check-in hộ khách tại quầy (sân camera: ghi nhận khách đồng ý ghi hình bằng lời). */
+export async function staffCheckInAction(_prev: AdminActionState, form: FormData): Promise<AdminActionState> {
+  return run(async () => {
+    const { user, booking } = await authorizeBooking(get(form, "id"));
+    const r = checkIn(booking.id, { by: "staff", actorUserId: user.id, staffConsent: form.get("consent") === "on" });
+    return r.recording ? `Đã check-in ${booking.code} · camera ghi từ giờ chơi` : `Đã check-in ${booking.code}`;
   });
 }

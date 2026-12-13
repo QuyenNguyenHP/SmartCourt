@@ -37,7 +37,7 @@ async function Day({ searchParams }: { searchParams: Promise<Record<string, stri
     const startLocal = utcToLocal(b.starts_at, branch.timezone).time;
     for (const s of b.snapshot.slots) {
       cellInfo.set(`${b.court_code}|${s.local}`, {
-        label: b.customer_name ?? "",
+        label: `${b.series_id ? "↻ " : ""}${b.customer_name ?? ""}`,
         sub: b.code,
         first: s.local === startLocal,
         status: b.status,
@@ -97,6 +97,7 @@ async function Day({ searchParams }: { searchParams: Promise<Record<string, stri
                     {schedule.courts.map((c) => (
                       <th key={c.id} className="min-w-24 py-1 font-mono font-semibold text-dq-cyan">
                         {c.code}
+                        {c.has_camera ? <span title="Sân có camera"> 🎥</span> : null}
                       </th>
                     ))}
                   </tr>
@@ -273,6 +274,7 @@ async function Day({ searchParams }: { searchParams: Promise<Record<string, stri
             <p className="tag">Chú thích</p>
             <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
               <span className="chip cyan">Đã xác nhận</span>
+              <span className="chip cyan">↻ Lịch cố định</span>
               <span className="chip warn">Đang giữ</span>
               <span className="chip bad">Bảo trì</span>
               <span className="chip">Trống · giá/ô</span>

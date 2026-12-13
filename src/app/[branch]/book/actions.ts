@@ -3,6 +3,8 @@
 import { redirect } from "next/navigation";
 import { createHold } from "@/lib/booking";
 import { BookingError, getBranchBySlug } from "@/lib/schedule";
+import { createPaymentRequest } from "@/lib/payments";
+import { baseUrl } from "@/lib/base-url";
 
 export type HoldState = { error?: string; code?: string };
 
@@ -37,6 +39,7 @@ export async function holdAction(_prev: HoldState, form: FormData): Promise<Hold
       start: startMin,
       end,
       customer: { name: get("name"), phone: get("phone"), email: get("email") || null },
+      recordingConsent: form.get("recordingConsent") === "on",
       requestId: get("requestId"),
       source: "web",
       utm,
@@ -45,6 +48,13 @@ export async function holdAction(_prev: HoldState, form: FormData): Promise<Hold
     if (err instanceof BookingError) return { error: err.message, code: err.code };
     console.error(err);
     return { error: "Có lỗi khi giữ sân. Vui lòng thử lại." };
+  }
+  // Tạo mã chuyển khoản ngay để khách trả và được xác nhận tự động. Lỗi cổng thanh toán không chặn việc giữ sân:
+  // trang đơn có nút tạo lại mã.
+  try {
+    await createPaymentRequest(result.bookingId, `${await baseUrl()}/booking/${result.bookingId}?t=${result.token}`);
+  } catch (err) {
+    console.error("[book] Chưa tạo được mã chuyển khoản:", err);
   }
   redirect(`/booking/${result.bookingId}?t=${result.token}`);
 }

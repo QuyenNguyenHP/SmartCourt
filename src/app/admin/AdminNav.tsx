@@ -6,8 +6,10 @@ import { usePathname } from "next/navigation";
 const ITEMS = [
   { href: "/admin/today", label: "Hôm nay" },
   { href: "/admin/calendar", label: "Lịch sân" },
+  { href: "/admin/series", label: "Lịch cố định" },
   { href: "/admin/reports", label: "Báo cáo" },
   { href: "/admin/expenses", label: "Chi phí" },
+  { href: "/admin/courts", label: "Sân & camera" },
 ];
 
 export function AdminNav() {

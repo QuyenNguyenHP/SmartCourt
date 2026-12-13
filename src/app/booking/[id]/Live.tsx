@@ -35,3 +35,22 @@ export function AutoRefresh({ seconds }: { seconds: number }) {
   }, [router, seconds]);
   return null;
 }
+
+/** Nút sao chép (số tài khoản, nội dung chuyển khoản). */
+export function CopyButton({ text, label = "Sao chép" }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className="btn sm"
+      onClick={() => {
+        navigator.clipboard?.writeText(text).then(() => {
+          setDone(true);
+          setTimeout(() => setDone(false), 1500);
+        });
+      }}
+    >
+      {done ? "Đã chép ✓" : label}
+    </button>
+  );
+}

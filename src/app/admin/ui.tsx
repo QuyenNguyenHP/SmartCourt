@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { startTransition, useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { AdminActionState } from "./actions";
 
@@ -12,11 +12,14 @@ export function ActionForm({
   children,
   className = "",
   resetOnOk = false,
+  keepValues = false,
 }: {
   action: Action;
   children: React.ReactNode;
   className?: string;
   resetOnOk?: boolean;
+  /** Giữ nguyên dữ liệu đã nhập sau khi gửi (React mặc định xóa form sau action). */
+  keepValues?: boolean;
 }) {
   const [state, run, pending] = useActionState<AdminActionState, FormData>(action, {});
   const [formKey, setFormKey] = useState(0);
@@ -26,7 +29,22 @@ export function ActionForm({
     setFormKey((k) => k + 1);
   }
   return (
-    <form key={formKey} action={run} className={className} data-pending={pending || undefined}>
+    <form
+      key={formKey}
+      action={keepValues ? undefined : run}
+      onSubmit={
+        keepValues
+          ? (e) => {
+              e.preventDefault();
+              const native = e.nativeEvent as SubmitEvent;
+              const data = new FormData(e.currentTarget, native.submitter);
+              startTransition(() => run(data));
+            }
+          : undefined
+      }
+      className={className}
+      data-pending={pending || undefined}
+    >
       <fieldset disabled={pending} className="contents">
         {children}
       </fieldset>
@@ -42,11 +60,11 @@ const METHODS = [
   ["card", "Thẻ"],
 ] as const;
 
-export function MethodSelect({ name = "method" }: { name?: string }) {
+export function MethodSelect({ name = "method", optional = false }: { name?: string; optional?: boolean }) {
   return (
-    <select name={name} required defaultValue="" className="field py-1.5 text-sm">
-      <option value="" disabled>
-        Thu bằng…
+    <select name={name} required={!optional} defaultValue="" className="field py-1.5 text-sm">
+      <option value="" disabled={!optional}>
+        {optional ? "Chưa thu (thu sau)" : "Thu bằng…"}
       </option>
       {METHODS.map(([v, l]) => (
         <option key={v} value={v}>

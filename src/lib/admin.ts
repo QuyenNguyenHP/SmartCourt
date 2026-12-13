@@ -13,6 +13,7 @@ export const CAN = {
   maintenance: ["owner", "manager", "reception"] as Role[],
   reports: ["owner", "manager", "accountant"] as Role[],
   expenses: ["owner", "manager", "accountant"] as Role[],
+  courts: ["owner", "manager"] as Role[], // cấu hình sân, camera, phụ phí
 };
 
 export type AdminContext = {

@@ -32,7 +32,7 @@ export function verifyBookingToken(bookingId: string, token: string | undefined 
 
 // ---------- Hết hạn giữ chỗ ----------
 
-function releaseExpired(conn: DatabaseSync, nowIso: string): number {
+export function releaseExpired(conn: DatabaseSync, nowIso: string): number {
   const expired = conn
     .prepare("SELECT id, branch_id FROM bookings WHERE status = 'HELD' AND hold_expires_at <= ?")
     .all(nowIso) as { id: string; branch_id: string }[];
@@ -64,6 +64,8 @@ export type HoldInput = {
   source: BookingSource;
   utm?: Record<string, string> | null;
   createdBy?: string | null;
+  /** Bắt buộc với sân có camera khi khách tự đặt trên web. */
+  recordingConsent?: boolean;
 };
 
 export type HoldResult = { bookingId: string; code: string; token: string; reused: boolean };
@@ -75,7 +77,7 @@ export function normalizePhone(raw: string): string | null {
   return /^0\d{9}$/.test(p) ? p : null;
 }
 
-function newBookingCode(branchCode: string): string {
+export function newBookingCode(branchCode: string): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const bytes = randomBytes(6);
   let s = "";
@@ -83,7 +85,7 @@ function newBookingCode(branchCode: string): string {
   return `${branchCode}-${s}`;
 }
 
-function isSlotConflict(err: unknown): boolean {
+export function isSlotConflict(err: unknown): boolean {
   const msg = (err as Error)?.message ?? "";
   return msg.includes("UNIQUE constraint failed: court_slots") || msg.includes("PRIMARY KEY");
 }
@@ -100,6 +102,9 @@ export function createHold(input: HoldInput, now: Date = new Date()): HoldResult
 
   const nowIso = now.toISOString();
   const q: Quote = quote(input.branch, input.courtId, input.date, input.start, input.end, now);
+  if (q.court.has_camera && input.source === "web" && !input.recordingConsent) {
+    throw new BookingError("INVALID_INPUT", "Sân này có camera: cần đồng ý ghi hình, hoặc chọn sân không có camera.");
+  }
 
   return transaction((conn) => {
     // Gửi lại cùng mã yêu cầu (mất mạng, bấm hai lần) -> trả lại đơn cũ, không tạo đơn mới.
@@ -149,8 +154,9 @@ export function createHold(input: HoldInput, now: Date = new Date()): HoldResult
     conn
       .prepare(
         `INSERT INTO bookings (id, code, request_id, branch_id, court_id, customer_id, starts_at, ends_at, status,
-           hold_expires_at, total_amount, price_snapshot, source, utm, access_token_hash, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'HELD', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           hold_expires_at, total_amount, price_snapshot, source, utm, access_token_hash, created_by, created_at, updated_at,
+           recording_consent)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'HELD', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         bookingId,
@@ -170,6 +176,7 @@ export function createHold(input: HoldInput, now: Date = new Date()): HoldResult
         input.createdBy ?? null,
         nowIso,
         nowIso,
+        input.recordingConsent ? 1 : 0,
       );
 
     const insertSlot = conn.prepare(
@@ -224,7 +231,14 @@ export const PAYMENT_LABEL: Record<PaymentMethod, string> = {
   other: "Khác",
 };
 
-export type PaymentInput = { method: PaymentMethod; amount?: number; fee?: number; note?: string | null };
+export type PaymentInput = {
+  method: PaymentMethod;
+  amount?: number;
+  fee?: number;
+  note?: string | null;
+  provider?: string | null;
+  externalRef?: string | null;
+};
 
 /**
  * Xác nhận đơn và (nếu có) ghi nhận tiền đã thu trong cùng giao dịch.
@@ -257,10 +271,24 @@ export function confirmBooking(
       if (!Number.isInteger(amount) || amount <= 0) throw new BookingError("INVALID_INPUT", "Số tiền không hợp lệ.");
       conn
         .prepare(
-          `INSERT INTO payments (id, booking_id, branch_id, method, amount, fee, paid_at, recorded_by, note, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO payments (id, booking_id, branch_id, method, provider, external_ref, amount, fee, paid_at, recorded_by,
+             note, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(newId(), bookingId, b.branch_id, payment.method, amount, payment.fee ?? 0, nowIso, actorUserId, payment.note ?? null, nowIso);
+        .run(
+          newId(),
+          bookingId,
+          b.branch_id,
+          payment.method,
+          payment.provider ?? null,
+          payment.externalRef ?? null,
+          amount,
+          payment.fee ?? 0,
+          nowIso,
+          actorUserId,
+          payment.note ?? null,
+          nowIso,
+        );
     }
     audit(conn, {
       branchId: b.branch_id,
@@ -452,13 +480,14 @@ export type BookingView = {
   source: BookingSource;
   customer_name: string | null;
   customer_phone: string | null;
+  series_id: string | null;
   cancel_reason: string | null;
   created_at: string;
 };
 
 const VIEW_SQL = `
   SELECT b.id, b.code, b.status, b.branch_id, b.starts_at, b.ends_at, b.hold_expires_at, b.total_amount,
-         b.price_snapshot, b.source, b.cancel_reason, b.created_at,
+         b.price_snapshot, b.source, b.series_id, b.cancel_reason, b.created_at,
          c.code AS court_code, c.name AS court_name, cu.name AS customer_name, cu.phone AS customer_phone
   FROM bookings b
   JOIN courts c ON c.id = b.court_id
@@ -514,7 +543,7 @@ export function listPendingHolds(branchIds: string[], now: Date = new Date()): B
 
 // ---------- Nhật ký ----------
 
-function audit(
+export function audit(
   conn: DatabaseSync,
   e: {
     branchId: string;

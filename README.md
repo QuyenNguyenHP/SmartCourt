@@ -55,6 +55,35 @@ src/proxy.ts        Chặn nhanh /admin khi chưa đăng nhập
 - [x] M0: khởi tạo ứng dụng, lược đồ, dữ liệu mẫu, đăng nhập quản trị, phân quyền theo chi nhánh
 - [x] M1: lịch trống, tính giá, giữ sân 10 phút chống trùng, trang đơn bằng liên kết bí mật, nhân viên xác nhận / hủy
 - [x] M2: giao diện DQ Tech; trang Hôm nay, lịch tháng, lịch ngày có tên khách; đơn tại quầy; khóa / mở khóa bảo trì; xác nhận đơn ghi nhận tiền (tiền mặt / chuyển khoản / thẻ); nhập chi phí (xóa mềm); báo cáo tháng theo chuỗi, chi nhánh, sân (giờ bán được, lấp đầy, doanh thu, chi phí trực tiếp, chi phí chung phân bổ theo giờ bán được, lợi nhuận, biên, tiền thực thu); bản đồ nhiệt thứ × giờ; xuất CSV
-- [ ] M3 → M6: theo kế hoạch
+- [x] Lịch cố định: khách thuê theo tháng / năm (chọn thứ, giờ, khoảng ngày; giá theo bảng hoặc trọn gói; đã thu / chưa thu). Mỗi buổi là đơn đã xác nhận, coi như khách đã đến chơi; dừng lịch từ một ngày bất kỳ.
+- [x] M3 (phần thanh toán): chuyển khoản VietQR qua payOS, webhook có kiểm tra chữ ký tự xác nhận đơn, tra cứu dự phòng khi mất webhook, danh sách cần đối soát (sai tiền, trả trễ, trả hai lần, đơn đã hủy)
+- [x] Sân có camera, giai đoạn 1: cấu hình sân có camera và phụ phí (Quản trị → Sân & camera), khách thấy 🎥 và giá khi chọn sân, đồng ý ghi hình khi đặt; check-in trên trang vé (hoặc nhân viên check-in hộ) → tự ghi đúng giờ đặt → tải video qua liên kết riêng trong 48 giờ → tự xóa. Máy ghi hiện là **giả lập** (video mẫu bằng ffmpeg)
+- [ ] Sân camera giai đoạn 2: máy ghi tại chi nhánh lấy luồng RTSP thật, kho video S3; giai đoạn 3: mã điều khiển góc quay, xem trực tiếp
+- [ ] M3 (phát vé QR vào sân) → M6: theo kế hoạch
 
 Báo cáo: giờ check-in và khách không đến hiện N/A cho tới M4 (check-in QR).
+
+## Bật chuyển khoản tự xác nhận (payOS)
+
+Chưa cấu hình thì hệ thống chạy **chế độ thử**: trang đơn hiện mã minh họa và nút "Giả lập: khách đã chuyển khoản" (chỉ trên máy dev).
+
+1. Đăng ký và tạo kênh thanh toán tại my.payos.vn, gắn tài khoản ngân hàng nhận tiền.
+2. Đặt biến môi trường cho máy chủ (không đưa vào git):
+   ```
+   PAYOS_CLIENT_ID=...
+   PAYOS_API_KEY=...
+   PAYOS_CHECKSUM_KEY=...
+   PUBLIC_BASE_URL=https://ten-mien-cua-ban
+   ```
+3. Trong kênh thanh toán, đặt webhook là `https://ten-mien-cua-ban/api/payments/payos`.
+4. Thử một giao dịch nhỏ thật (đúng tiền, sai tiền) trước khi mở bán, theo nghiệm thu M3.
+
+Đơn chỉ được xác nhận khi webhook có chữ ký đúng (hoặc tra cứu API payOS) và đúng số tiền. Các trường hợp lệch hiện ở trang **Hôm nay → Chuyển khoản cần đối soát**.
+
+## Sân có camera (giai đoạn 1)
+
+- Bật camera và phụ phí cho từng sân tại **Quản trị → Sân & camera** (chủ chuỗi, quản lý). Phụ phí cộng vào giá từng giờ; đơn đã đặt giữ giá cũ.
+- Khách đặt sân camera phải tích đồng ý ghi hình. Check-in mở từ 15 phút trước giờ chơi, trên trang vé hoặc tại quầy (trang **Hôm nay**, cột Check-in).
+- Tác vụ nền (30 giây) bắt đầu ghi khi tới giờ, dừng khi hết giờ đặt hoặc khi đơn bị hủy, xóa video sau 48 giờ.
+- Video lưu ở `data/recordings/` (đổi bằng `SMARTCOURT_VIDEO_DIR`), không đưa vào git. Tải qua `/api/recordings/<mã đơn>?t=<mã riêng>`.
+- Máy ghi giả lập cần `ffmpeg` trong PATH để tạo video mẫu 20 giây; đặt `RECORDER_MOCK_VIDEO=0` để chỉ tạo tệp giả.
