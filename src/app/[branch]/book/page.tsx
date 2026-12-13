@@ -41,17 +41,15 @@ async function Book({ params, searchParams }: { params: Promise<{ branch: string
 
   return (
     <>
-      <Link href={`/${branch.slug}`} className="text-sm text-dq-mut hover:text-dq-cyan">
-        ← {branch.name}
+      <Link href="/" className="text-sm text-dq-mut hover:text-dq-cyan">
+        ← Trang chủ
       </Link>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-2">
         <div>
-          <p className="tag">Chi nhánh {branch.code} · Đặt sân</p>
+          <p className="tag">Đặt sân</p>
           <h1 className="mt-1 text-3xl font-extrabold tracking-tight italic sm:text-4xl">CHỌN GIỜ ĐÁNH</h1>
         </div>
-        <span className="status">
-          <span className="dot pulse" /> Lịch cập nhật mỗi 15 giây
-        </span>
+        <Link className="btn sm" href={`/${branch.slug}/chat`}>Chat đặt sân</Link>
       </div>
       <BookingPicker
         branch={{

@@ -2,96 +2,27 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CourtArt, PublicShell } from "@/components/brand";
 import { branchDetails, getPublicBranches } from "@/lib/queries";
+import { Lookup } from "./Lookup";
 
-const vnd = (n: number) => n.toLocaleString("vi-VN");
-
-async function Branches() {
-  const branches = await getPublicBranches();
-  const data = branches.map((b) => {
-    const d = branchDetails(b.id, b.timezone);
-    const prices = d.prices.map((p) => p.price_per_hour);
-    return {
-      ...b,
-      minPrice: prices.length ? Math.min(...prices) : null,
-      maxPrice: prices.length ? Math.max(...prices) : null,
-      hours: d.hours[0] ? `${d.hours[0].open_time}–${d.hours[0].close_time}` : null,
-    };
-  });
-  const totalCourts = data.reduce((s, b) => s + b.court_count, 0);
-  const minPrice = Math.min(...data.map((b) => b.minPrice ?? Infinity));
-
+async function Choices() {
+  const [branch] = await getPublicBranches();
+  if (!branch) return <p className="mt-6">Hiện chưa có sân mở bán.</p>;
+  const prices = branchDetails(branch.id, branch.timezone).prices.map(p => p.price_per_hour);
   return (
     <>
-      {/* Số liệu nhanh */}
-      <section className="mt-10 grid grid-cols-3 gap-3 sm:gap-4">
-        <div className="panel">
-          <p className="tag">Chi nhánh</p>
-          <p className="big">{data.length}</p>
-        </div>
-        <div className="panel">
-          <p className="tag">Sân sẵn sàng</p>
-          <p className="big">{totalCourts}</p>
-        </div>
-        <div className="panel">
-          <p className="tag">Giá từ</p>
-          <p className="big text-[26px] sm:text-[34px]">
-            {Number.isFinite(minPrice) ? vnd(minPrice / 1000) : "—"}
-            <small>k/giờ</small>
-          </p>
-        </div>
-      </section>
-
-      {/* Chi nhánh */}
-      <section className="mt-12" id="chi-nhanh">
-        <p className="tag">Chọn chi nhánh</p>
-        <h2 className="mt-1 text-2xl font-extrabold tracking-tight">Ra sân ở đâu hôm nay?</h2>
-        {data.length === 0 ? (
-          <p className="mt-4 text-dq-mut">Chưa có chi nhánh nào mở bán.</p>
-        ) : (
-          <ul className="mt-5 grid gap-4 md:grid-cols-2">
-            {data.map((b) => (
-              <li key={b.id} className="panel accent rise flex flex-col gap-4 p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="tag">Chi nhánh {b.code}</p>
-                    <h3 className="mt-1 text-xl font-bold">{b.name}</h3>
-                    <p className="mt-1 text-sm text-dq-mut">{b.address}</p>
-                  </div>
-                  <span className="status">
-                    <span className="dot pulse" /> Đang mở bán
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <Mini label="Sân" value={String(b.court_count)} />
-                  <Mini label="Mở cửa" value={b.hours ?? "—"} />
-                  <Mini
-                    label="Giá/giờ"
-                    value={b.minPrice ? `${vnd(b.minPrice / 1000)}–${vnd((b.maxPrice ?? b.minPrice) / 1000)}k` : "—"}
-                  />
-                </div>
-                <div className="flex gap-2">
-                  <Link href={`/${b.slug}/book`} className="btn primary flex-1">
-                    Đặt sân ngay →
-                  </Link>
-                  <Link href={`/${b.slug}`} className="btn">
-                    Chi tiết
-                  </Link>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <div className="mt-7 flex flex-wrap gap-3">
+        <Link href={`/${branch.slug}/book`} className="btn primary lg">Đặt sân</Link>
+        <Link href={`/${branch.slug}/chat`} className="btn lg">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+            <path d="M7 18l-4 3V7a4 4 0 014-4h10a4 4 0 014 4v7a4 4 0 01-4 4H7Z"/><path d="M7 9h10M7 13h6"/>
+          </svg>
+          Chat đặt sân
+        </Link>
+      </div>
+      <p className="mt-5 text-sm text-dq-mut">{branch.court_count} sân
+        {prices.length > 0 && ` · Giá từ ${Math.min(...prices).toLocaleString("vi-VN")} ₫/giờ`}
+      </p>
     </>
-  );
-}
-
-function Mini({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-[10px] border border-dq-line/80 bg-dq-bg/40 px-2 py-2">
-      <p className="text-[10px] text-dq-mut">{label}</p>
-      <p className="font-mono text-[15px] font-semibold">{value}</p>
-    </div>
   );
 }
 
@@ -114,17 +45,9 @@ export default function Home() {
             <span className="text-dq-cyan glow-text">TRONG 60 GIÂY.</span>
           </h1>
           <p className="mt-5 max-w-md text-[15px] text-dq-mut">
-            Xem giờ trống của từng sân, biết trước giá từng khung giờ và giữ chỗ ngay trên điện thoại. Không cần tài
-            khoản, không cần gọi điện.
+            Tự chọn giờ trên lịch hoặc nhắn cho trợ lý để tìm sân trống và nhận báo giá.
           </p>
-          <div className="mt-7 flex flex-wrap gap-3">
-            <Link href="#chi-nhanh" className="btn primary lg">
-              Đặt sân ngay
-            </Link>
-            <Link href="#cach-dat" className="btn lg">
-              Cách đặt sân
-            </Link>
-          </div>
+          <Suspense fallback={<p>Đang tải lịch…</p>}><Choices /></Suspense>
         </div>
         <div className="relative mx-auto hidden w-full max-w-[300px] md:block">
           <div className="absolute inset-0 -z-10 rounded-full bg-dq-cyan/10 blur-3xl" />
@@ -132,9 +55,7 @@ export default function Home() {
         </div>
       </section>
 
-      <Suspense fallback={<p className="mt-10 text-center text-xs text-dq-mut">Đang tải …</p>}>
-        <Branches />
-      </Suspense>
+      <Lookup />
 
       {/* Cách đặt */}
       <section className="mt-14 mb-6" id="cach-dat">

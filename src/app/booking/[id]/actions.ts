@@ -6,7 +6,6 @@ import { utcToLocal } from "@/lib/time";
 import { canSimulate, createPaymentRequest, simulateTransfer } from "@/lib/payments";
 import { BookingError } from "@/lib/schedule";
 import { baseUrl } from "@/lib/base-url";
-import { checkIn } from "@/lib/recording";
 
 /** "Đổi giờ" trước khi trả tiền: hủy đơn đang giữ và quay lại trang chọn giờ. */
 export async function changeTimeAction(form: FormData) {
@@ -47,17 +46,3 @@ export async function simulatePaymentAction(form: FormData) {
   redirect(`/booking/${id}?t=${token}`);
 }
 
-/** Khách check-in trên trang vé: sân camera sẽ bắt đầu ghi khi tới giờ chơi. */
-export async function checkInAction(form: FormData) {
-  const id = String(form.get("id") ?? "");
-  const token = String(form.get("t") ?? "");
-  if (!verifyBookingToken(id, token)) redirect("/");
-  let error = "";
-  try {
-    checkIn(id, { by: "customer" });
-  } catch (err) {
-    if (!(err instanceof BookingError)) throw err;
-    error = `&checkin_error=${encodeURIComponent(err.code)}`;
-  }
-  redirect(`/booking/${id}?t=${token}${error}`);
-}

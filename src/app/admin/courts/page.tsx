@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { adminContext, branchesWith, CAN, pickBranch, sp1, vnd } from "@/lib/admin";
 import { db } from "@/lib/db";
+import { activeCameraDriver } from "@/lib/camera";
 import { courtCameraAction } from "../actions";
 import { ActionForm } from "../ui";
 
@@ -17,9 +18,9 @@ async function Courts({ searchParams }: { searchParams: Promise<Record<string, s
   const courts = (
     db()
       .prepare(
-        "SELECT id, code, name, has_camera, camera_fee_per_hour, camera_source FROM courts WHERE branch_id = ? AND closed_on IS NULL ORDER BY sort_order, code",
+        "SELECT id, code, name, has_camera, camera_fee_per_hour, camera_entity FROM courts WHERE branch_id = ? AND closed_on IS NULL ORDER BY sort_order, code",
       )
-      .all(branch.id) as { id: string; code: string; name: string; has_camera: number; camera_fee_per_hour: number; camera_source: string | null }[]
+      .all(branch.id) as { id: string; code: string; name: string; has_camera: number; camera_fee_per_hour: number; camera_entity: string | null }[]
   ).map((c) => ({ ...c }));
   const cams = courts.filter((c) => c.has_camera).length;
 
@@ -79,8 +80,8 @@ async function Courts({ searchParams }: { searchParams: Promise<Record<string, s
                 <input name="fee" inputMode="numeric" defaultValue={c.camera_fee_per_hour || ""} placeholder="50000" className="field py-1.5 font-mono text-sm" />
               </label>
               <label>
-                <span className="label">Luồng camera (giai đoạn 2)</span>
-                <input name="source" defaultValue={c.camera_source ?? ""} placeholder="rtsp://…" className="field py-1.5 font-mono text-sm" />
+                <span className="label">Camera trong Home Assistant</span>
+                <input name="entity" defaultValue={c.camera_entity ?? ""} placeholder="camera.san_a01" className="field py-1.5 font-mono text-sm" />
               </label>
               <button className="btn sm primary col-span-2">Lưu</button>
             </ActionForm>
@@ -88,7 +89,8 @@ async function Courts({ searchParams }: { searchParams: Promise<Record<string, s
         ))}
       </section>
       <p className="mt-3 text-xs text-dq-mut">
-        Phụ phí cộng vào giá từng giờ của sân và hiện cho khách khi chọn sân. Đơn đã đặt giữ nguyên giá cũ.
+        Phụ phí cộng vào giá từng giờ của sân và hiện cho khách khi chọn sân. Đơn đã đặt giữ nguyên giá cũ. Máy ghi:{" "}
+        {activeCameraDriver().name === "homeassistant" ? "Home Assistant" : "giả lập (chưa cấu hình HA_URL, HA_TOKEN)"}.
       </p>
     </>
   );

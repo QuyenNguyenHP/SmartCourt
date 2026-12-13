@@ -328,8 +328,9 @@ export function BookingPicker({ branch, dates, schedule, initial, utm, requestId
                 <label className="flex items-start gap-2 rounded-xl border border-dq-cyan/40 bg-dq-cyan/5 p-3 text-sm">
                   <input type="checkbox" name="recordingConsent" required className="mt-0.5 accent-dq-cyan" />
                   <span>
-                    <b className="text-dq-cyan">🎥 Sân có camera.</b> Tôi đồng ý được ghi hình trong giờ chơi đã đặt. Ghi hình bắt đầu khi
-                    tôi check-in trên trang vé; video chỉ gửi cho người đặt qua liên kết riêng và tự xóa sau 48 giờ.
+                    <b className="text-dq-cyan">🎥 Sân có camera.</b> Tôi đồng ý được ghi hình trên sân này. Camera không tự ghi: tôi
+                    nhận một mã điều khiển, chỉ dùng được trong giờ đã đặt, để tự bắt đầu ghi, dừng ghi và chụp ảnh. Video, ảnh chỉ người đặt
+                    tải được trên trang vé và tự xóa sau 48 giờ.
                   </span>
                 </label>
               ) : null}

@@ -54,3 +54,21 @@ export function CopyButton({ text, label = "Sao chép" }: { text: string; label?
     </button>
   );
 }
+
+/** Đồng hồ đếm thời gian đã ghi (00:12:34). */
+export function Elapsed({ since }: { since: string }) {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, []);
+  if (now === null) return <span className="font-mono tabular-nums">--:--</span>;
+  const s = Math.max(0, Math.floor((now - Date.parse(since)) / 1000));
+  const p = (n: number) => String(n).padStart(2, "0");
+  return (
+    <span className="font-mono tabular-nums">
+      {s >= 3600 ? `${Math.floor(s / 3600)}:` : ""}
+      {p(Math.floor((s % 3600) / 60))}:{p(s % 60)}
+    </span>
+  );
+}

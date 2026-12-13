@@ -102,7 +102,7 @@ export function createHold(input: HoldInput, now: Date = new Date()): HoldResult
 
   const nowIso = now.toISOString();
   const q: Quote = quote(input.branch, input.courtId, input.date, input.start, input.end, now);
-  if (q.court.has_camera && input.source === "web" && !input.recordingConsent) {
+  if (q.court.has_camera && input.source !== "counter" && !input.recordingConsent) {
     throw new BookingError("INVALID_INPUT", "Sân này có camera: cần đồng ý ghi hình, hoặc chọn sân không có camera.");
   }
 
@@ -122,7 +122,7 @@ export function createHold(input: HoldInput, now: Date = new Date()): HoldResult
 
     releaseExpired(conn, nowIso);
 
-    if (input.source === "web") {
+    if (input.source !== "counter") {
       const active = conn
         .prepare(
           `SELECT COUNT(*) AS n FROM bookings b JOIN customers c ON c.id = b.customer_id
@@ -509,6 +509,23 @@ function toView(row: ViewRow, branches = new Map<string, Branch>()): BookingView
 export function getBooking(bookingId: string): BookingView | null {
   const row = db().prepare(`${VIEW_SQL} WHERE b.id = ?`).get(bookingId) as ViewRow | undefined;
   return row ? toView(row) : null;
+}
+
+/** Chỉ trả thông tin lịch công khai. Mã đơn không cấp quyền quản lý vé. */
+export function lookupBooking(raw: string, now = new Date()) {
+  const compact = raw.trim().toUpperCase().replace(/[\s-]/g, "");
+  if (!/^[A-Z0-9]{1,16}[A-HJ-NP-Z2-9]{6}$/.test(compact)) return null;
+  const code = compact.slice(0, -6) + "-" + compact.slice(-6);
+  const row = db().prepare("SELECT id FROM bookings WHERE code = ?").get(code) as { id: string } | undefined;
+  const b = row && getBooking(row.id);
+  if (!b) return null;
+  const expired = b.status === "HELD" && b.hold_expires_at && b.hold_expires_at <= now.toISOString();
+  return {
+    code: b.code, status: expired ? "EXPIRED" as const : b.status,
+    venue: b.branch.name, court: b.court_name, courtCode: b.court_code,
+    date: b.snapshot.date, start: b.snapshot.start, end: b.snapshot.end,
+    total: b.total_amount,
+  };
 }
 
 /** Đơn của các chi nhánh trong khoảng thời gian (theo giờ bắt đầu), bỏ đơn hết hạn. */

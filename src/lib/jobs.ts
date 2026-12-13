@@ -1,6 +1,6 @@
 import { expireHolds } from "./booking";
 import { pollPendingPayments } from "./payments";
-import { recordingTick } from "./recording";
+import { cameraTick } from "./camera";
 
 const g = globalThis as unknown as { __smartcourtJobs?: NodeJS.Timeout; __smartcourtPolling?: boolean };
 
@@ -8,7 +8,7 @@ const g = globalThis as unknown as { __smartcourtJobs?: NodeJS.Timeout; __smartc
  * Tác vụ nền chạy trong tiến trình máy chủ, mỗi 30 giây:
  *  - giải phóng giữ chỗ hết hạn;
  *  - tra cứu các khoản chuyển khoản còn chờ qua API payOS (dự phòng khi mất webhook);
- *  - bắt đầu / dừng ghi hình sân camera, xóa video hết hạn 48 giờ.
+ *  - dừng video camera khi hết giờ chơi, nhận tệp từ máy ghi, xóa video / ảnh hết hạn 48 giờ.
  */
 export function startJobs() {
   if (g.__smartcourtJobs) return;
@@ -23,8 +23,8 @@ export function startJobs() {
     g.__smartcourtPolling = true;
     Promise.all([
       pollPendingPayments().then((n) => n > 0 && console.log(`[jobs] Đã xử lý ${n} giao dịch tra cứu từ payOS`)),
-      recordingTick().then((r) => {
-        if (r.started || r.finished || r.deleted) console.log(`[jobs] Ghi hình: bắt đầu ${r.started}, xong ${r.finished}, xóa ${r.deleted}`);
+      cameraTick().then((r) => {
+        if (r.stopped || r.finished || r.deleted) console.log(`[jobs] Camera: tự dừng ${r.stopped}, nhận tệp ${r.finished}, xóa ${r.deleted}`);
       }),
     ])
       .catch((err) => console.error("[jobs] pollPendingPayments lỗi:", err))

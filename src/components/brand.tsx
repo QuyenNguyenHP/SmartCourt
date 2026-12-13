@@ -77,9 +77,6 @@ export function SiteHeader({ right }: { right?: React.ReactNode }) {
         <div className="flex items-center gap-2">
           {right ?? (
             <>
-              <Link href="/" className="btn sm">
-                Chi nhánh
-              </Link>
               <Link href="/admin" className="btn sm primary" title="Trang quản trị (cần đăng nhập)">
                 Quản trị
               </Link>

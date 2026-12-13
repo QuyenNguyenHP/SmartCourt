@@ -34,7 +34,12 @@ export class BookingError extends Error {
       | "NOT_FOUND"
       | "INVALID_STATE"
       | "HOLD_EXPIRED"
-      | "FORBIDDEN",
+      | "FORBIDDEN"
+      | "CONSENT_REQUIRED"
+      | "CAMERA_ERROR"
+      | "ALREADY_RECORDING"
+      | "NOT_RECORDING"
+      | "LIMIT",
     message: string,
   ) {
     super(message);

@@ -7,9 +7,9 @@ import { expireHolds, listBookings, listPendingHolds, PAYMENT_LABEL, type Bookin
 import { db } from "@/lib/db";
 import { listCourts } from "@/lib/schedule";
 import { addDays, formatDateVi, localNow, utcToLocal, WEEKDAY_SHORT, zonedToUtc } from "@/lib/time";
-import { cancelAction, confirmAction, resolvePaymentAction, staffCheckInAction } from "../actions";
+import { cancelAction, confirmAction, resolvePaymentAction } from "../actions";
 import { ActionForm, AutoRefresh, BookingActions } from "../ui";
-import { checkinOpensAt, recordingCourts } from "@/lib/recording";
+import { issueCameraCode, recordingCourts } from "@/lib/camera";
 import { activeProvider, listReviewItems } from "@/lib/payments";
 
 export const metadata: Metadata = { title: "Hôm nay" };
@@ -64,10 +64,10 @@ async function Today() {
     (
       db()
         .prepare(
-          `SELECT b.id, b.checked_in_at, b.recording_consent, c.has_camera FROM bookings b JOIN courts c ON c.id = b.court_id
+          `SELECT b.id, c.has_camera FROM bookings b JOIN courts c ON c.id = b.court_id
            WHERE b.branch_id IN (${marks}) AND b.starts_at >= ? AND b.starts_at < ?`,
         )
-        .all(...ids, dayStart, dayEnd) as { id: string; checked_in_at: string | null; recording_consent: number; has_camera: number }[]
+        .all(...ids, dayStart, dayEnd) as { id: string; has_camera: number }[]
     ).map((r) => [r.id, { ...r }]),
   );
   const allCourts = branches.flatMap((b) => listCourts(b.id, local.date).map((c) => ({ ...c, branch: b })));
@@ -295,7 +295,7 @@ async function Today() {
                           <th>Sân</th>
                           <th>Khách</th>
                           <th>Trạng thái</th>
-                          <th>Check-in</th>
+                          <th>Mã camera</th>
                           <th className="r">Tiền</th>
                         </tr>
                       </thead>
@@ -313,7 +313,7 @@ async function Today() {
                               </span>
                             </td>
                             <td>
-                              <CheckInCell b={b} info={camInfo.get(b.id)} now={now} canBook={canBook} />
+                              <CameraCell b={b} hasCamera={!!camInfo.get(b.id)?.has_camera} nowIso={nowIso} />
                             </td>
                             <td className="v">{vnd(b.total_amount)}</td>
                           </tr>
@@ -391,35 +391,11 @@ async function Today() {
   );
 }
 
-function CheckInCell({
-  b,
-  info,
-  now,
-  canBook,
-}: {
-  b: BookingView;
-  info?: { checked_in_at: string | null; recording_consent: number; has_camera: number };
-  now: Date;
-  canBook: boolean;
-}) {
-  if (b.status !== "CONFIRMED" || !info) return <span className="text-dq-mut">–</span>;
-  if (info.checked_in_at) {
-    return <span className="chip ok">{info.has_camera && info.recording_consent ? "🎥 Đã vào" : "Đã vào"}</span>;
-  }
-  const nowIso = now.toISOString();
-  const open = nowIso >= checkinOpensAt(b.starts_at) && nowIso < b.ends_at;
-  if (!open || !canBook) return <span className="text-xs text-dq-mut">{nowIso >= b.ends_at ? "Không đến" : "Chưa tới giờ"}</span>;
-  return (
-    <ActionForm action={staffCheckInAction} className="flex items-center gap-2">
-      <input type="hidden" name="id" value={b.id} />
-      {info.has_camera && !info.recording_consent ? (
-        <label className="flex items-center gap-1 text-xs" title="Khách đồng ý ghi hình">
-          <input type="checkbox" name="consent" className="accent-dq-cyan" /> 🎥
-        </label>
-      ) : null}
-      <button className="btn sm">Check-in</button>
-    </ActionForm>
-  );
+/** Mã camera để nhân viên đưa cho khách đặt tại quầy (sân có camera, đơn đã xác nhận). */
+function CameraCell({ b, hasCamera, nowIso }: { b: BookingView; hasCamera: boolean; nowIso: string }) {
+  if (!hasCamera || b.status !== "CONFIRMED" || nowIso >= b.ends_at) return <span className="text-dq-mut">–</span>;
+  const code = issueCameraCode(b.id);
+  return code ? <span className="font-mono text-xs text-dq-cyan">{code}</span> : <span className="text-dq-mut">–</span>;
 }
 
 export default function TodayPage() {

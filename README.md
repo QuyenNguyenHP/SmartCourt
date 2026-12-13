@@ -34,6 +34,22 @@ npm run dev
 
 Thư mục `data/` không được đưa lên git. Cần sao lưu file DB riêng.
 
+## Chat đặt sân
+
+Trang chủ dẫn thẳng tới lịch hoặc chat của cơ sở công khai đầu tiên theo mã. Với dữ liệu mẫu, mở `/a/chat` và thử “Mai 18h trong 90 phút”, sau đó “sân 3”. Khách chọn một gợi ý, nhập thông tin riêng và bấm giữ sân. Giữ tab chat mở để nhận kết quả thanh toán. Trang đơn mở ở tab riêng và có nút giả lập khi chạy dev chưa cấu hình payOS.
+
+Nếu chưa có khóa, chat hỗ trợ từ khóa, giờ, ngày và thời lượng. Để hiểu câu tự nhiên bằng AI, tạo `.env.local` ở thư mục dự án và khởi động lại máy chủ.
+
+```dotenv
+OPENAI_API_KEY=
+CHAT_MODEL=gpt-4o-mini
+CHAT_BASE_URL=https://api.openai.com/v1
+```
+
+Có thể thay cả ba biến bằng khóa, model và URL cơ sở của dịch vụ tương thích Chat Completions hỗ trợ JSON. Tin nhắn và lựa chọn tìm sân trước đó được gửi tới dịch vụ này. Biểu mẫu liên hệ và dữ liệu giao dịch được xử lý riêng tại SmartCourt. Chỉ máy chủ tra lịch, báo giá, giữ chỗ và kiểm tra trạng thái giao dịch. Khi API lỗi hoặc vượt 40 lượt/phút trên mỗi tiến trình, chat chuyển sang tra cứu theo từ khóa.
+
+Để nhận chuyển khoản thật, cấu hình payOS và webhook theo phần bên dưới.
+
 ## Cấu trúc
 
 ```
@@ -57,8 +73,8 @@ src/proxy.ts        Chặn nhanh /admin khi chưa đăng nhập
 - [x] M2: giao diện DQ Tech; trang Hôm nay, lịch tháng, lịch ngày có tên khách; đơn tại quầy; khóa / mở khóa bảo trì; xác nhận đơn ghi nhận tiền (tiền mặt / chuyển khoản / thẻ); nhập chi phí (xóa mềm); báo cáo tháng theo chuỗi, chi nhánh, sân (giờ bán được, lấp đầy, doanh thu, chi phí trực tiếp, chi phí chung phân bổ theo giờ bán được, lợi nhuận, biên, tiền thực thu); bản đồ nhiệt thứ × giờ; xuất CSV
 - [x] Lịch cố định: khách thuê theo tháng / năm (chọn thứ, giờ, khoảng ngày; giá theo bảng hoặc trọn gói; đã thu / chưa thu). Mỗi buổi là đơn đã xác nhận, coi như khách đã đến chơi; dừng lịch từ một ngày bất kỳ.
 - [x] M3 (phần thanh toán): chuyển khoản VietQR qua payOS, webhook có kiểm tra chữ ký tự xác nhận đơn, tra cứu dự phòng khi mất webhook, danh sách cần đối soát (sai tiền, trả trễ, trả hai lần, đơn đã hủy)
-- [x] Sân có camera, giai đoạn 1: cấu hình sân có camera và phụ phí (Quản trị → Sân & camera), khách thấy 🎥 và giá khi chọn sân, đồng ý ghi hình khi đặt; check-in trên trang vé (hoặc nhân viên check-in hộ) → tự ghi đúng giờ đặt → tải video qua liên kết riêng trong 48 giờ → tự xóa. Máy ghi hiện là **giả lập** (video mẫu bằng ffmpeg)
-- [ ] Sân camera giai đoạn 2: máy ghi tại chi nhánh lấy luồng RTSP thật, kho video S3; giai đoạn 3: mã điều khiển góc quay, xem trực tiếp
+- [x] Sân có camera: cấu hình sân camera và phụ phí (Quản trị → Sân & camera), khách thấy 🎥 và giá khi chọn sân, đồng ý ghi hình khi đặt. Vé có **mã camera** chỉ hiệu lực trong giờ đã đặt; khách mở `/cam`, nhập mã để tự bắt đầu ghi, dừng ghi, chụp ảnh (camera không bao giờ tự ghi); tải video, ảnh trên trang vé trong 48 giờ rồi tự xóa. Điều khiển camera qua Home Assistant, chưa cấu hình thì chạy máy ghi giả lập
+- [ ] Sân camera tiếp theo: thử với Home Assistant và camera thật, quay góc (PTZ) bằng mã, xem trực tiếp, kho video S3
 - [ ] M3 (phát vé QR vào sân) → M6: theo kế hoạch
 
 Báo cáo: giờ check-in và khách không đến hiện N/A cho tới M4 (check-in QR).
@@ -80,10 +96,11 @@ Chưa cấu hình thì hệ thống chạy **chế độ thử**: trang đơn hi
 
 Đơn chỉ được xác nhận khi webhook có chữ ký đúng (hoặc tra cứu API payOS) và đúng số tiền. Các trường hợp lệch hiện ở trang **Hôm nay → Chuyển khoản cần đối soát**.
 
-## Sân có camera (giai đoạn 1)
+## Sân có camera
 
-- Bật camera và phụ phí cho từng sân tại **Quản trị → Sân & camera** (chủ chuỗi, quản lý). Phụ phí cộng vào giá từng giờ; đơn đã đặt giữ giá cũ.
-- Khách đặt sân camera phải tích đồng ý ghi hình. Check-in mở từ 15 phút trước giờ chơi, trên trang vé hoặc tại quầy (trang **Hôm nay**, cột Check-in).
-- Tác vụ nền (30 giây) bắt đầu ghi khi tới giờ, dừng khi hết giờ đặt hoặc khi đơn bị hủy, xóa video sau 48 giờ.
-- Video lưu ở `data/recordings/` (đổi bằng `SMARTCOURT_VIDEO_DIR`), không đưa vào git. Tải qua `/api/recordings/<mã đơn>?t=<mã riêng>`.
-- Máy ghi giả lập cần `ffmpeg` trong PATH để tạo video mẫu 20 giây; đặt `RECORDER_MOCK_VIDEO=0` để chỉ tạo tệp giả.
+- Bật camera, phụ phí và tên camera trong Home Assistant cho từng sân tại **Quản trị → Sân & camera** (chủ chuỗi, quản lý).
+- Mỗi đơn đã xác nhận trên sân camera có **mã camera** (dạng `XXXX-XXXX`) trên vé, chỉ dùng được từ giờ bắt đầu tới giờ kết thúc. Khách đặt tại quầy thì nhân viên đọc mã ở cột "Mã camera" trên trang **Hôm nay**.
+- Khách mở `/cam`, nhập mã: **Bắt đầu ghi / Dừng ghi / Chụp ảnh**, bao nhiêu lần cũng được. Camera không tự ghi; hết giờ mà chưa dừng thì tự dừng. Nhập sai mã 10 lần trong 10 phút thì bị tạm khóa.
+- Video, ảnh tải trên trang vé (hoặc trên /cam khi mã còn hiệu lực) tới 48 giờ sau giờ chơi, rồi tự xóa. Lưu ở `data/recordings/` (đổi bằng `SMARTCOURT_VIDEO_DIR`), không đưa vào git.
+- Nối Home Assistant: đặt `HA_URL`, `HA_TOKEN`, `HA_MEDIA_DIR` và cấu hình script trong HA theo [docs/home-assistant.md](docs/home-assistant.md).
+- Chưa cấu hình HA thì chạy **máy ghi giả lập**: cần `ffmpeg` trong PATH để tạo video mẫu (tối đa 20 giây) và ảnh mẫu; đặt `RECORDER_MOCK_VIDEO=0` để chỉ tạo tệp giả.

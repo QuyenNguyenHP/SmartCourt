@@ -20,15 +20,16 @@ async function Branch({ params }: { params: Promise<{ branch: string }> }) {
       <section className="grid items-center gap-6 md:grid-cols-[1.4fr_1fr]">
         <div className="rise">
           <Link href="/" className="text-sm text-dq-mut hover:text-dq-cyan">
-            ← Tất cả chi nhánh
+            ← Trang chủ
           </Link>
-          <p className="tag mt-4">Chi nhánh {branch.code}</p>
+          <p className="tag mt-4">Pickleball</p>
           <h1 className="mt-1 text-4xl font-extrabold tracking-tight italic sm:text-5xl">{branch.name}</h1>
           <p className="mt-2 text-dq-mut">{branch.address}</p>
           <div className="mt-5 flex flex-wrap gap-3">
             <Link href={`/${branch.slug}/book`} className="btn primary lg">
-              Đặt sân ngay →
+              Đặt sân
             </Link>
+            <Link href={`/${branch.slug}/chat`} className="btn lg">Chat đặt sân</Link>
             {branch.map_url && (
               <a href={branch.map_url} target="_blank" rel="noreferrer" className="btn lg">
                 Chỉ đường

@@ -16,7 +16,6 @@ import { adminContext, CAN, requireRole } from "@/lib/admin";
 import { addExpense, deleteExpense, type ExpenseCategory } from "@/lib/expenses";
 import { cancelSeries, createSeries, previewSeries } from "@/lib/series";
 import { resolveReviewItem } from "@/lib/payments";
-import { checkIn } from "@/lib/recording";
 import { BookingError, getBranchById } from "@/lib/schedule";
 import { db } from "@/lib/db";
 import { newId } from "@/lib/crypto";
@@ -270,24 +269,18 @@ export async function courtCameraAction(_prev: AdminActionState, form: FormData)
     const hasCamera = form.get("hasCamera") === "on";
     const fee = Number(get(form, "fee").replace(/[.,\s]/g, "") || "0");
     if (!Number.isInteger(fee) || fee < 0 || fee > 1_000_000) throw new BookingError("INVALID_INPUT", "Phụ phí camera không hợp lệ.");
-    const source = get(form, "source").slice(0, 300) || null;
-    if (source && !/^rtsps?:\/\//i.test(source)) throw new BookingError("INVALID_INPUT", "Địa chỉ camera phải bắt đầu bằng rtsp://");
+    const entity = get(form, "entity").trim().toLowerCase() || null;
+    if (entity && !/^camera\.[a-z0-9_]{1,64}$/.test(entity)) {
+      throw new BookingError("INVALID_INPUT", "Camera trong Home Assistant có dạng camera.ten_camera");
+    }
     const now = new Date().toISOString();
     db()
-      .prepare("UPDATE courts SET has_camera = ?, camera_fee_per_hour = ?, camera_source = ? WHERE id = ?")
-      .run(hasCamera ? 1 : 0, hasCamera ? fee : 0, source, id);
+      .prepare("UPDATE courts SET has_camera = ?, camera_fee_per_hour = ?, camera_entity = ? WHERE id = ?")
+      .run(hasCamera ? 1 : 0, hasCamera ? fee : 0, entity, id);
     db()
       .prepare("INSERT INTO audit_logs (id, user_id, branch_id, action, entity, entity_id, data, created_at) VALUES (?, ?, ?, 'court.camera', 'court', ?, ?, ?)")
-      .run(newId(), ctx.user.id, c.branch_id, id, JSON.stringify({ hasCamera, fee, source: source ? "set" : null }), now);
+      .run(newId(), ctx.user.id, c.branch_id, id, JSON.stringify({ hasCamera, fee, entity }), now);
     return hasCamera ? `${c.code}: có camera, phụ phí ${fee.toLocaleString("vi-VN")}đ/giờ` : `${c.code}: không có camera`;
   });
 }
 
-/** Nhân viên check-in hộ khách tại quầy (sân camera: ghi nhận khách đồng ý ghi hình bằng lời). */
-export async function staffCheckInAction(_prev: AdminActionState, form: FormData): Promise<AdminActionState> {
-  return run(async () => {
-    const { user, booking } = await authorizeBooking(get(form, "id"));
-    const r = checkIn(booking.id, { by: "staff", actorUserId: user.id, staffConsent: form.get("consent") === "on" });
-    return r.recording ? `Đã check-in ${booking.code} · camera ghi từ giờ chơi` : `Đã check-in ${booking.code}`;
-  });
-}

@@ -177,6 +177,7 @@ describe("Vòng đời đơn", () => {
     const r = hold(A(), "A04", "14:00", "15:00");
     expectError(() => hold(A(), "A04", "14:00", "15:00"), "SLOT_TAKEN");
     const later = new Date(NOW.getTime() + 11 * 60000);
+    assert.equal(booking.lookupBooking(r.code, later)?.status, "EXPIRED");
     assert.ok(booking.expireHolds(later) >= 1);
     assert.equal(booking.getBooking(r.bookingId)!.status, "EXPIRED");
     assert.ok(hold(A(), "A04", "14:00", "15:00", { now: later }).bookingId);
@@ -190,6 +191,17 @@ describe("Vòng đời đơn", () => {
     assert.equal(booking.getBooking(r.bookingId)!.status, "CONFIRMED");
     const sold = db().prepare("SELECT COUNT(*) n FROM court_slots WHERE booking_id = ? AND state = 'SOLD'").get(r.bookingId) as { n: number };
     assert.equal(sold.n, 2);
+    const found = booking.lookupBooking(" " + r.code.toLowerCase().replace("-", " ") + " ", NOW);
+    assert.ok(found);
+    assert.equal(found.status, "CONFIRMED");
+    assert.equal(found.code, r.code);
+    assert.equal(found.start, "06:00");
+    assert.equal(found.end, "07:00");
+    assert.equal(found.date, DAY);
+    assert.equal(found.courtCode, "A01");
+    assert.deepEqual(Object.keys(found).sort(), ["code","court","courtCode","date","end","start","status","total","venue"]);
+    assert.equal(booking.lookupBooking(r.token, NOW), null);
+    assert.equal(booking.lookupBooking("A01", NOW), null);
   });
 
   test("Không xác nhận được đơn đã quá hạn giữ", () => {

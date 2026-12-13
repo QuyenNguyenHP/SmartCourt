@@ -119,6 +119,59 @@ const paymentsOf = (id: string) => (db().prepare("SELECT method, provider, exter
 }[];
 
 describe("Chuyển khoản tự xác nhận (payOS)", () => {
+  test("AI chỉ chọn điều kiện tìm kiếm, giá và sân lấy từ dữ liệu thật", async () => {
+    const { searchChat } = await import("../src/lib/chat");
+    const key = process.env.OPENAI_API_KEY;
+    const previousFetch = globalThis.fetch;
+    let request = "";
+    try {
+      process.env.OPENAI_API_KEY = "test";
+      globalThis.fetch = async (_, init) => {
+        request = String(init?.body);
+        const content = JSON.stringify({ date:"2027-05-12", start:"14:00", minutes:60, court:1, total:1, paid:true });
+        return Response.json({choices:[{ message:{content} }]});
+      };
+      const result = await searchChat(A(), "Chiều ngày kia, 0901234567", undefined, NOW);
+      assert.match(request,/Chiều ngày kia/);
+      assert.ok(!request.includes("0901234567"));
+      assert.equal(result.offers[0].start,"14:00");
+      assert.equal(result.offers[0].total,100000);
+      assert.ok(!("paid" in result));
+    } finally {
+      globalThis.fetch = previousFetch;
+      if (key === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = key;
+    }
+  });
+  test("Chat tra lịch, giữ sân, loại giờ đã giữ và chỉ xác nhận khi payOS báo đúng tiền", async () => {
+    const { searchChat, parseLocal } = await import("../src/lib/chat");
+    const key = process.env.OPENAI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+    try {
+      assert.deepEqual(parseLocal("Mai 18h trong 90 phút", "2027-05-10"), {
+        date: "2027-05-11", start: "18:00", minutes: 90,
+      });
+      const first = await searchChat(A(), "Ngày mai 18h trong 1 tiếng", undefined, NOW);
+      const next = await searchChat(A(), "sân 2", first.state, NOW);
+      assert.equal(next.offers.length, 1);
+      const o = next.offers[0];
+      assert.equal(o.id,"A02");
+      assert.equal(o.total,100000);
+      const r = booking.createHold({
+        branch:A(), courtId:o.id, date:o.date, start:o.start, end:o.end, source:"assistant",
+        customer:{ name:"Khách", phone:"0900000111" }, requestId:"chat-test-01",
+      }, NOW);
+      const req = await pay.createPaymentRequest(r.bookingId, "https://example.test/booking", NOW);
+      const busy = await searchChat(A(), "18h", next.state, NOW);
+      assert.ok(!busy.offers.some(x => x.start === o.start));
+      assert.equal(status(r.bookingId),"HELD");
+      pay.handlePayosWebhook(webhook(req.order_code, req.amount, "chat-payment"), later(1));
+      assert.equal(status(r.bookingId),"CONFIRMED");
+      assert.equal(pay.getPaymentRequest(r.bookingId)?.status,"PAID");
+    } finally {
+      if (key !== undefined) process.env.OPENAI_API_KEY = key;
+    }
+  });
   test("Tạo mã: đúng số tiền của đơn, nội dung là mã đơn (≤ 9 ký tự), có QR và link thanh toán", async () => {
     const h = await hold("08:00");
     assert.equal(h.req.amount, 100_000);
