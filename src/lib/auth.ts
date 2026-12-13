@@ -53,7 +53,7 @@ export async function login(email: string, password: string): Promise<LoginResul
   if (!user || !valid) {
     const next = f && f.until > Date.now() ? f.count + 1 : 1;
     failures.set(key, { count: next, until: Date.now() + LOCK_MS });
-    return { ok: false, error: "Email hoặc mật khẩu không đúng." };
+    return { ok: false, error: "Tên đăng nhập hoặc mật khẩu không đúng." };
   }
   failures.delete(key);
 

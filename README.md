@@ -54,4 +54,7 @@ src/proxy.ts        Chặn nhanh /admin khi chưa đăng nhập
 
 - [x] M0: khởi tạo ứng dụng, lược đồ, dữ liệu mẫu, đăng nhập quản trị, phân quyền theo chi nhánh
 - [x] M1: lịch trống, tính giá, giữ sân 10 phút chống trùng, trang đơn bằng liên kết bí mật, nhân viên xác nhận / hủy
-- [ ] M2 → M6: theo kế hoạch
+- [x] M2: giao diện DQ Tech; trang Hôm nay, lịch tháng, lịch ngày có tên khách; đơn tại quầy; khóa / mở khóa bảo trì; xác nhận đơn ghi nhận tiền (tiền mặt / chuyển khoản / thẻ); nhập chi phí (xóa mềm); báo cáo tháng theo chuỗi, chi nhánh, sân (giờ bán được, lấp đầy, doanh thu, chi phí trực tiếp, chi phí chung phân bổ theo giờ bán được, lợi nhuận, biên, tiền thực thu); bản đồ nhiệt thứ × giờ; xuất CSV
+- [ ] M3 → M6: theo kế hoạch
+
+Báo cáo: giờ check-in và khách không đến hiện N/A cho tới M4 (check-in QR).

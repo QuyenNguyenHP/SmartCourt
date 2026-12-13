@@ -1,10 +1,301 @@
 @import "tailwindcss";
 
+/* =====================================================================
+   SmartCourt × DQ Tech Style
+   Nền navy, một màu nhấn cyan, panel kính mờ, mọi con số dùng JetBrains Mono.
+   Chỉ dùng token bên dưới, không thêm màu mới.
+   ===================================================================== */
+
 @theme inline {
-  --font-sans: var(--font-sans-vn), system-ui, sans-serif;
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+
+  --color-dq-bg: #070d17;
+  --color-dq-glow: #0f2340;
+  --color-dq-panel: rgba(14, 26, 44, 0.72);
+  --color-dq-line: #1c3350;
+  --color-dq-cyan: #4fc3f7;
+  --color-dq-txt: #e6f1ff;
+  --color-dq-mut: #7f95b3;
+  --color-dq-ok: #3ddc97;
+  --color-dq-warn: #ffb547;
+  --color-dq-bad: #ff5d6c;
+  --color-dq-grid-major: #1f4a74;
+  --color-dq-grid-minor: #10263f;
+}
+
+:root {
+  --dq-dash: rgba(127, 149, 179, 0.15);
+  --dq-shadow: 0 0 0 1px rgba(79, 195, 247, 0.05), 0 10px 40px rgba(0, 0, 0, 0.4);
+  --dq-glow: 0 0 8px rgba(79, 195, 247, 0.6);
+  color-scheme: dark;
 }
 
 body {
-  background: #f6f7f5;
-  color: #18181b;
+  background: radial-gradient(ellipse at 50% 40%, #0f2340 0, #070d17 70%) fixed;
+  background-color: #070d17;
+  color: #e6f1ff;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+::selection {
+  background: rgba(79, 195, 247, 0.35);
+}
+
+/* ---------- nền sân: lưới phối cảnh ---------- */
+.dq-floor {
+  position: fixed;
+  inset: auto -50% -10% -50%;
+  height: 60%;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(#1f4a74 1px, transparent 1px), linear-gradient(90deg, #1f4a74 1px, transparent 1px),
+    linear-gradient(#10263f 1px, transparent 1px), linear-gradient(90deg, #10263f 1px, transparent 1px);
+  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+  transform: perspective(600px) rotateX(62deg);
+  transform-origin: 50% 100%;
+  mask-image: linear-gradient(to top, #000 15%, transparent 80%);
+  opacity: 0.55;
+}
+
+@layer components {
+  /* panel kính */
+  .panel {
+    position: relative;
+    background: rgba(14, 26, 44, 0.72);
+    border: 1px solid #1c3350;
+    border-radius: 14px;
+    padding: 14px 16px;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: var(--dq-shadow);
+  }
+  .panel.accent {
+    border-color: rgba(79, 195, 247, 0.45);
+  }
+  .panel.warn {
+    border-color: rgba(255, 181, 71, 0.45);
+  }
+
+  .tag {
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    color: #4fc3f7;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  .tag.mut {
+    color: #7f95b3;
+  }
+
+  .big {
+    font-family: var(--font-mono);
+    font-size: 34px;
+    font-weight: 600;
+    line-height: 1.15;
+  }
+  .big small {
+    font-size: 14px;
+    color: #7f95b3;
+    margin-left: 2px;
+  }
+
+  .row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding: 5px 0;
+    border-bottom: 1px dashed var(--dq-dash);
+    font-size: 12px;
+    color: #7f95b3;
+  }
+  .row b {
+    font-family: var(--font-mono);
+    color: #e6f1ff;
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .row b small {
+    color: #7f95b3;
+    font-size: 10px;
+    margin-left: 3px;
+  }
+  .row b.ok { color: #3ddc97; }
+  .row b.warn { color: #ffb547; }
+  .row b.bad { color: #ff5d6c; }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 2px 8px;
+    border: 1px solid #1c3350;
+    border-radius: 99px;
+    color: #7f95b3;
+    white-space: nowrap;
+  }
+  .chip.cyan { color: #4fc3f7; border-color: rgba(79, 195, 247, 0.4); }
+  .chip.ok { color: #3ddc97; border-color: rgba(61, 220, 151, 0.4); }
+  .chip.warn { color: #ffb547; border-color: rgba(255, 181, 71, 0.4); }
+  .chip.bad { color: #ff5d6c; border-color: rgba(255, 93, 108, 0.4); }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #3ddc97;
+    box-shadow: 0 0 10px #3ddc97;
+    flex: none;
+  }
+  .dot.cyan { background: #4fc3f7; box-shadow: 0 0 10px #4fc3f7; }
+  .dot.warn { background: #ffb547; box-shadow: 0 0 10px #ffb547; }
+  .dot.bad { background: #ff5d6c; box-shadow: 0 0 10px #ff5d6c; }
+  .dot.off { background: #7f95b3; box-shadow: none; }
+
+  .status {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    font-size: 12px;
+    border: 1px solid #1c3350;
+    padding: 6px 12px;
+    border-radius: 99px;
+    color: #e6f1ff;
+  }
+
+  .bar {
+    height: 14px;
+    border: 1px solid #1c3350;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .bar.thin { height: 6px; }
+  .bar > i {
+    display: block;
+    height: 100%;
+    background: linear-gradient(90deg, #4fc3f7, #3ddc97);
+    transition: width 0.5s;
+  }
+
+  /* nút */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 1px solid #1c3350;
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #e6f1ff;
+    background: rgba(7, 13, 23, 0.4);
+    transition: border-color 0.2s, background 0.2s, box-shadow 0.2s, color 0.2s;
+    cursor: pointer;
+  }
+  .btn:hover { border-color: rgba(79, 195, 247, 0.6); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn.primary {
+    background: #4fc3f7;
+    border-color: #4fc3f7;
+    color: #070d17;
+    box-shadow: 0 0 18px rgba(79, 195, 247, 0.35);
+  }
+  .btn.primary:hover:not(:disabled) { box-shadow: 0 0 26px rgba(79, 195, 247, 0.6); }
+  .btn.danger { color: #ff5d6c; border-color: rgba(255, 93, 108, 0.45); }
+  .btn.danger.solid { background: #ff5d6c; color: #070d17; border-color: #ff5d6c; }
+  .btn.lg { padding: 12px 22px; font-size: 15px; border-radius: 12px; }
+  .btn.sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+  .btn.on {
+    border-color: #4fc3f7;
+    color: #4fc3f7;
+    background: rgba(79, 195, 247, 0.1);
+    box-shadow: inset 0 0 0 1px rgba(79, 195, 247, 0.4);
+  }
+
+  /* ô nhập */
+  .field {
+    width: 100%;
+    background: rgba(7, 13, 23, 0.7);
+    border: 1px solid #1c3350;
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 15px;
+    color: #e6f1ff;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .field:focus {
+    border-color: #4fc3f7;
+    box-shadow: 0 0 0 3px rgba(79, 195, 247, 0.15);
+  }
+  .field::placeholder { color: rgba(127, 149, 179, 0.6); }
+  select.field option { background: #0e1a2c; }
+  .label {
+    display: block;
+    font-size: 12px;
+    color: #7f95b3;
+    margin-bottom: 4px;
+  }
+
+  /* bảng */
+  .dq-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  .dq-table th {
+    text-align: left;
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #4fc3f7;
+    font-weight: 600;
+    padding: 6px 8px;
+    border-bottom: 1px solid #1c3350;
+    white-space: nowrap;
+  }
+  .dq-table th.r { text-align: right; }
+  .dq-table td {
+    padding: 7px 8px;
+    border-bottom: 1px dashed var(--dq-dash);
+    color: #7f95b3;
+  }
+  .dq-table td.v {
+    font-family: var(--font-mono);
+    color: #e6f1ff;
+    font-weight: 600;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .dq-table td.t { color: #e6f1ff; }
+  .dq-table tr.total td { border-top: 1px solid #1c3350; border-bottom: 0; color: #e6f1ff; font-weight: 600; }
+
+  .glow-text { text-shadow: var(--dq-glow); }
+
+  .alert {
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 13px;
+    border: 1px solid;
+  }
+  .alert.bad { color: #ff5d6c; border-color: rgba(255, 93, 108, 0.4); background: rgba(255, 93, 108, 0.08); }
+  .alert.warn { color: #ffb547; border-color: rgba(255, 181, 71, 0.4); background: rgba(255, 181, 71, 0.08); }
+  .alert.ok { color: #3ddc97; border-color: rgba(61, 220, 151, 0.4); background: rgba(61, 220, 151, 0.08); }
+}
+
+/* chuyển động */
+@keyframes dq-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+@keyframes dq-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes dq-ball { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(var(--dx, 120px), var(--dy, -40px)); } }
+.dot.pulse { animation: dq-pulse 1.6s ease-in-out infinite; }
+.rise { animation: dq-rise 0.5s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }

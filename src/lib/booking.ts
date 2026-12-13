@@ -214,8 +214,28 @@ function lockBooking(conn: DatabaseSync, bookingId: string): BookingRow {
   return b;
 }
 
-/** Nhân viên xác nhận thủ công (M1). Từ M3 sẽ do thanh toán thành công kích hoạt. */
-export function confirmBooking(bookingId: string, actorUserId: string | null, now: Date = new Date()) {
+export type PaymentMethod = "cash" | "transfer" | "card" | "gateway" | "other";
+export const PAYMENT_METHODS: PaymentMethod[] = ["cash", "transfer", "card", "gateway", "other"];
+export const PAYMENT_LABEL: Record<PaymentMethod, string> = {
+  cash: "Tiền mặt",
+  transfer: "Chuyển khoản",
+  card: "Thẻ",
+  gateway: "Cổng thanh toán",
+  other: "Khác",
+};
+
+export type PaymentInput = { method: PaymentMethod; amount?: number; fee?: number; note?: string | null };
+
+/**
+ * Xác nhận đơn và (nếu có) ghi nhận tiền đã thu trong cùng giao dịch.
+ * M2: nhân viên xác nhận thủ công. M3: cổng thanh toán gọi cùng hàm này sau khi kiểm tra webhook.
+ */
+export function confirmBooking(
+  bookingId: string,
+  actorUserId: string | null,
+  now: Date = new Date(),
+  payment?: PaymentInput,
+) {
   const nowIso = now.toISOString();
   transaction((conn) => {
     const b = lockBooking(conn, bookingId);
@@ -229,7 +249,157 @@ export function confirmBooking(bookingId: string, actorUserId: string | null, no
     conn
       .prepare("UPDATE bookings SET status = 'CONFIRMED', hold_expires_at = NULL, updated_at = ? WHERE id = ?")
       .run(nowIso, bookingId);
-    audit(conn, { branchId: b.branch_id, userId: actorUserId, action: "booking.confirm", entityId: bookingId, at: nowIso });
+    if (payment) {
+      if (!PAYMENT_METHODS.includes(payment.method)) throw new BookingError("INVALID_INPUT", "Phương thức thanh toán không hợp lệ.");
+      const total = (conn.prepare("SELECT total_amount FROM bookings WHERE id = ?").get(bookingId) as { total_amount: number })
+        .total_amount;
+      const amount = payment.amount ?? total;
+      if (!Number.isInteger(amount) || amount <= 0) throw new BookingError("INVALID_INPUT", "Số tiền không hợp lệ.");
+      conn
+        .prepare(
+          `INSERT INTO payments (id, booking_id, branch_id, method, amount, fee, paid_at, recorded_by, note, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(newId(), bookingId, b.branch_id, payment.method, amount, payment.fee ?? 0, nowIso, actorUserId, payment.note ?? null, nowIso);
+    }
+    audit(conn, {
+      branchId: b.branch_id,
+      userId: actorUserId,
+      action: "booking.confirm",
+      entityId: bookingId,
+      data: payment ? { method: payment.method, amount: payment.amount } : undefined,
+      at: nowIso,
+    });
+  });
+}
+
+/** Đơn tại quầy: giữ chỗ rồi xác nhận và ghi nhận tiền ngay trong một thao tác. */
+export function createCounterBooking(
+  input: Omit<HoldInput, "source"> & { createdBy: string; payment: PaymentInput },
+  now: Date = new Date(),
+): HoldResult {
+  const { payment, ...hold } = input;
+  return transaction(() => {
+    const r = createHold({ ...hold, source: "counter" }, now);
+    if (!r.reused) confirmBooking(r.bookingId, input.createdBy, now, payment);
+    return r;
+  });
+}
+
+// ---------- Bảo trì / khóa sân ----------
+
+/**
+ * Khóa sân bảo trì: tạo closure và chiếm các ô giờ (state MAINTENANCE) để không ai đặt được.
+ * courtId null = khóa mọi sân của chi nhánh. Nếu có đơn trong khoảng này thì từ chối.
+ */
+export function createClosure(
+  input: { branch: Branch; courtId: string | null; startsAt: string; endsAt: string; reason: string; createdBy: string },
+  now: Date = new Date(),
+): string {
+  const reason = input.reason.trim().slice(0, 200);
+  if (!reason) throw new BookingError("INVALID_INPUT", "Cần nhập lý do khóa sân.");
+  const start = new Date(input.startsAt);
+  const end = new Date(input.endsAt);
+  if (!(start < end)) throw new BookingError("INVALID_INPUT", "Giờ kết thúc phải sau giờ bắt đầu.");
+  const step = input.branch.slot_minutes * 60000;
+  if (start.getTime() % step !== 0 || end.getTime() % step !== 0) {
+    throw new BookingError("NOT_ALIGNED", `Giờ khóa phải theo bước ${input.branch.slot_minutes} phút.`);
+  }
+  const nowIso = now.toISOString();
+
+  return transaction((conn) => {
+    const courts = (
+      input.courtId
+        ? conn.prepare("SELECT id, code FROM courts WHERE id = ? AND branch_id = ?").all(input.courtId, input.branch.id)
+        : conn.prepare("SELECT id, code FROM courts WHERE branch_id = ? AND closed_on IS NULL").all(input.branch.id)
+    ) as { id: string; code: string }[];
+    if (courts.length === 0) throw new BookingError("COURT_NOT_FOUND", "Không tìm thấy sân.");
+
+    releaseExpired(conn, nowIso);
+    const id = newId();
+    conn
+      .prepare(
+        "INSERT INTO closures (id, branch_id, court_id, starts_at, ends_at, reason, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(id, input.branch.id, input.courtId, start.toISOString(), end.toISOString(), reason, input.createdBy, nowIso);
+
+    const insert = conn.prepare(
+      "INSERT INTO court_slots (court_id, slot_start, closure_id, state) VALUES (?, ?, ?, 'MAINTENANCE')",
+    );
+    for (const c of courts) {
+      for (let t = start.getTime(); t < end.getTime(); t += step) {
+        try {
+          insert.run(c.id, new Date(t).toISOString(), id);
+        } catch (err) {
+          // Ô đã bị một lệnh khóa khác chiếm: cho phép chồng lệnh (báo cáo gộp khoảng trùng).
+          const existing = conn
+            .prepare("SELECT state FROM court_slots WHERE court_id = ? AND slot_start = ?")
+            .get(c.id, new Date(t).toISOString()) as { state: string } | undefined;
+          if (existing?.state === "MAINTENANCE") continue;
+          if (isSlotConflict(err)) {
+            throw new BookingError(
+              "SLOT_TAKEN",
+              `Sân ${c.code} đã có đơn hoặc đang khóa trong khoảng này. Đổi sân cho khách trước rồi mới khóa.`,
+            );
+          }
+          throw err;
+        }
+      }
+    }
+    audit(conn, {
+      branchId: input.branch.id,
+      userId: input.createdBy,
+      action: "closure.create",
+      entityId: id,
+      reason,
+      data: { courts: courts.map((c) => c.code), start: input.startsAt, end: input.endsAt },
+      at: nowIso,
+    });
+    return id;
+  });
+}
+
+/** Mở khóa sớm: xóa các ô bảo trì từ thời điểm hiện tại, rút ngắn closure. */
+export function endClosure(closureId: string, actorUserId: string, now: Date = new Date()) {
+  const nowIso = now.toISOString();
+  transaction((conn) => {
+    const c = conn.prepare("SELECT id, branch_id, starts_at, ends_at FROM closures WHERE id = ?").get(closureId) as
+      | { id: string; branch_id: string; starts_at: string; ends_at: string }
+      | undefined;
+    if (!c) throw new BookingError("NOT_FOUND", "Không tìm thấy lệnh khóa sân.");
+    if (c.ends_at <= nowIso) return;
+    if (c.starts_at >= nowIso) {
+      // Chưa bắt đầu: hủy hẳn lệnh khóa (nhật ký vẫn giữ lại).
+      conn.prepare("DELETE FROM court_slots WHERE closure_id = ?").run(closureId);
+      conn.prepare("DELETE FROM closures WHERE id = ?").run(closureId);
+    } else {
+      conn.prepare("DELETE FROM court_slots WHERE closure_id = ? AND slot_start >= ?").run(closureId, nowIso);
+      conn.prepare("UPDATE closures SET ends_at = ? WHERE id = ?").run(nowIso, closureId);
+    }
+    // Lệnh khóa khác còn hiệu lực chồng lên khoảng vừa mở: trả các ô đó cho lệnh còn lại.
+    const step =
+      (conn.prepare("SELECT slot_minutes FROM branches WHERE id = ?").get(c.branch_id) as { slot_minutes: number })
+        .slot_minutes * 60000;
+    const others = conn
+      .prepare(
+        "SELECT id, court_id, starts_at, ends_at FROM closures WHERE branch_id = ? AND id <> ? AND ends_at > ? AND starts_at < ?",
+      )
+      .all(c.branch_id, closureId, nowIso, c.ends_at) as { id: string; court_id: string | null; starts_at: string; ends_at: string }[];
+    const reclaim = conn.prepare(
+      "INSERT OR IGNORE INTO court_slots (court_id, slot_start, closure_id, state) VALUES (?, ?, ?, 'MAINTENANCE')",
+    );
+    for (const o of others) {
+      const courts = (
+        o.court_id
+          ? [{ id: o.court_id }]
+          : conn.prepare("SELECT id FROM courts WHERE branch_id = ? AND closed_on IS NULL").all(c.branch_id)
+      ) as { id: string }[];
+      const from = Math.max(Date.parse(o.starts_at), Date.parse(nowIso) - (Date.parse(nowIso) % step));
+      for (const ct of courts) {
+        for (let t = from; t < Date.parse(o.ends_at); t += step) reclaim.run(ct.id, new Date(t).toISOString(), o.id);
+      }
+    }
+    audit(conn, { branchId: c.branch_id, userId: actorUserId, action: "closure.end", entityId: closureId, at: nowIso });
   });
 }
 
@@ -359,7 +529,7 @@ function audit(
   conn
     .prepare(
       `INSERT INTO audit_logs (id, user_id, branch_id, action, entity, entity_id, data, reason, created_at)
-       VALUES (?, ?, ?, ?, 'booking', ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(newId(), e.userId ?? null, e.branchId, e.action, e.entityId, e.data ? JSON.stringify(e.data) : null, e.reason ?? null, e.at);
+    .run(newId(), e.userId ?? null, e.branchId, e.action, e.action.split(".")[0], e.entityId, e.data ? JSON.stringify(e.data) : null, e.reason ?? null, e.at);
 }

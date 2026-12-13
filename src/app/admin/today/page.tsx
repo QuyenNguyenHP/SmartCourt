@@ -1,233 +1,326 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { accessibleBranches, requireUser, ROLE_LABEL, type Role } from "@/lib/auth";
-import { expireHolds, listBookings, listPendingHolds, type BookingView } from "@/lib/booking";
+import { adminContext, CAN, TZ, vnd } from "@/lib/admin";
+import { ROLE_LABEL } from "@/lib/auth";
+import { expireHolds, listBookings, listPendingHolds, PAYMENT_LABEL, type BookingView } from "@/lib/booking";
+import { db } from "@/lib/db";
 import { listCourts } from "@/lib/schedule";
-import { addDays, formatDateVi, formatVnd, localNow, utcToLocal, zonedToUtc } from "@/lib/time";
-import { AutoRefresh, BookingActions } from "./BookingActions";
+import { addDays, formatDateVi, localNow, utcToLocal, WEEKDAY_SHORT, zonedToUtc } from "@/lib/time";
+import { cancelAction, confirmAction } from "../actions";
+import { AutoRefresh, BookingActions } from "../ui";
 
 export const metadata: Metadata = { title: "Hôm nay" };
-
-const TZ = "Asia/Ho_Chi_Minh";
-const EDITORS: Role[] = ["owner", "manager", "reception"];
 
 function when(b: BookingView) {
   const s = utcToLocal(b.starts_at, b.branch.timezone);
   const e = utcToLocal(b.ends_at, b.branch.timezone);
-  return { date: s.date, range: `${s.time}–${e.time}` };
+  return { date: s.date, weekday: s.weekday, range: `${s.time}–${e.time}` };
 }
 
 async function Today() {
-  const user = await requireUser();
+  const ctx = await adminContext();
   expireHolds();
-  const branches = accessibleBranches(user);
+  const { branches } = ctx;
   const now = new Date();
+  const nowIso = now.toISOString();
   const local = localNow(TZ, now);
   const roleOf = new Map(branches.map((b) => [b.id, b.role]));
-  const branchIds = branches.map((b) => b.id);
+  const ids = branches.map((b) => b.id);
+  const marks = ids.map(() => "?").join(",") || "''";
 
-  const pending = listPendingHolds(branchIds, now);
+  const pending = listPendingHolds(ids, now);
   const dayStart = zonedToUtc(local.date, "00:00", TZ).toISOString();
   const dayEnd = zonedToUtc(addDays(local.date, 1), "00:00", TZ).toISOString();
-  const today = listBookings(branchIds, dayStart, dayEnd);
-  const upcoming = listBookings(
-    branchIds,
-    dayEnd,
-    zonedToUtc(addDays(local.date, 8), "00:00", TZ).toISOString(),
-  ).filter((b) => b.status === "CONFIRMED");
-  const nowIso = now.toISOString();
+  const today = listBookings(ids, dayStart, dayEnd);
+  const upcoming = listBookings(ids, dayEnd, zonedToUtc(addDays(local.date, 8), "00:00", TZ).toISOString()).filter(
+    (b) => b.status === "CONFIRMED",
+  );
   const confirmedToday = today.filter((b) => b.status === "CONFIRMED");
-  const revenue = confirmedToday.reduce((s, b) => s + b.total_amount, 0);
+  const playing = confirmedToday.filter((b) => b.starts_at <= nowIso && nowIso < b.ends_at);
+  const remaining = confirmedToday.filter((b) => b.starts_at > nowIso).length;
+
+  const cash = db()
+    .prepare(
+      `SELECT method, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS n FROM payments
+       WHERE branch_id IN (${marks}) AND paid_at >= ? AND paid_at < ? GROUP BY method`,
+    )
+    .all(...ids, dayStart, dayEnd) as { method: keyof typeof PAYMENT_LABEL; total: number; n: number }[];
+  const cashTotal = cash.reduce((s, c) => s + c.total, 0);
+  const maintenanceNow = new Set(
+    (
+      db()
+        .prepare(
+          `SELECT s.court_id FROM court_slots s JOIN courts c ON c.id = s.court_id
+           WHERE c.branch_id IN (${marks}) AND s.state = 'MAINTENANCE' AND s.slot_start <= ? AND s.slot_start > ?`,
+        )
+        .all(...ids, nowIso, new Date(now.getTime() - 30 * 60000).toISOString()) as { court_id: string }[]
+    ).map((r) => r.court_id),
+  );
+  const allCourts = branches.flatMap((b) => listCourts(b.id, local.date).map((c) => ({ ...c, branch: b })));
+  const canBook = branches.some((b) => CAN.bookings.includes(b.role));
 
   return (
     <>
       <AutoRefresh />
-      <div className="flex flex-wrap items-end justify-between gap-2">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Hôm nay</h1>
-          <p className="text-sm text-zinc-500">
-            {formatDateVi(local.date)} · {local.time} (giờ Việt Nam) · tự cập nhật mỗi 15 giây
+          <p className="tag">Vận hành · {branches.map((b) => b.code).join(" · ") || "—"}</p>
+          <h1 className="mt-1 text-2xl font-bold">Hôm nay</h1>
+        </div>
+        <span className="status">
+          <span className="dot pulse" />
+          <span className="font-mono">
+            {WEEKDAY_SHORT[local.weekday]} {formatDateVi(local.date)} · {local.time}
+          </span>
+          <span className="text-dq-mut">GMT+7 · tự cập nhật 15s</span>
+        </span>
+      </div>
+
+      {branches.length === 0 && <p className="alert warn mt-4">Tài khoản chưa được giao chi nhánh nào. Liên hệ chủ chuỗi.</p>}
+
+      {/* KPI */}
+      <section className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="panel">
+          <p className="tag">Đang chơi</p>
+          <p className="big">
+            {playing.length}
+            <small>/ {allCourts.length} sân</small>
+          </p>
+          <div className="bar thin mt-2">
+            <i style={{ width: `${allCourts.length ? (playing.length / allCourts.length) * 100 : 0}%` }} />
+          </div>
+        </div>
+        <div className="panel">
+          <p className="tag">Tiền nhận hôm nay</p>
+          <p className="big">
+            {vnd(cashTotal)}
+            <small>đ</small>
+          </p>
+          <p className="mt-1 truncate text-xs text-dq-mut">
+            {cash.length ? cash.map((c) => `${PAYMENT_LABEL[c.method]} ${vnd(c.total)}`).join(" · ") : "Chưa có giao dịch"}
           </p>
         </div>
-      </div>
-
-      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Chờ xác nhận" value={String(pending.length)} highlight={pending.length > 0} />
-        <Stat label="Ca đã xác nhận hôm nay" value={String(confirmedToday.length)} />
-        <Stat label="Giá trị ca hôm nay" value={formatVnd(revenue)} />
-        <Stat label="Chi nhánh trong phạm vi" value={String(branches.length)} />
-      </div>
-
-      {branches.length === 0 && (
-        <p className="mt-6 rounded-lg bg-amber-50 p-4 text-amber-800">
-          Tài khoản chưa được giao chi nhánh nào. Liên hệ chủ chuỗi.
-        </p>
-      )}
-
-      {/* Đơn chờ xác nhận */}
-      <section className="mt-6">
-        <h2 className="text-lg font-semibold">Đơn chờ xác nhận</h2>
-        {pending.length === 0 ? (
-          <p className="mt-2 text-sm text-zinc-500">Không có đơn nào đang chờ.</p>
-        ) : (
-          <ul className="mt-3 space-y-3">
-            {pending.map((b) => {
-              const w = when(b);
-              const expires = utcToLocal(b.hold_expires_at!, b.branch.timezone).time;
-              const canEdit = EDITORS.includes(roleOf.get(b.branch.id)!);
-              return (
-                <li
-                  key={b.id}
-                  className="grid gap-3 rounded-2xl border border-amber-200 bg-amber-50/50 p-4 sm:grid-cols-[1fr_auto]"
-                >
-                  <div className="text-sm">
-                    <p className="font-semibold">
-                      {b.court_code} · {formatDateVi(w.date)} · {w.range} · {formatVnd(b.total_amount)}
-                    </p>
-                    <p className="text-zinc-700">
-                      {b.customer_name} ·{" "}
-                      <a href={`tel:${b.customer_phone}`} className="text-emerald-700">
-                        {b.customer_phone}
-                      </a>
-                    </p>
-                    <p className="text-zinc-500">
-                      Mã {b.code} · nguồn {b.source} · giữ đến {expires}
-                    </p>
-                  </div>
-                  {canEdit ? (
-                    <BookingActions id={b.id} canConfirm />
-                  ) : (
-                    <p className="text-sm text-zinc-500">Chỉ xem</p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <div className={`panel ${pending.length ? "warn" : ""}`}>
+          <p className={`tag ${pending.length ? "text-dq-warn" : ""}`}>Chờ xác nhận</p>
+          <p className={`big ${pending.length ? "text-dq-warn" : ""}`}>
+            {pending.length}
+            <small>đơn</small>
+          </p>
+          <p className="mt-1 text-xs text-dq-mut">Đơn giữ chỗ tự hủy sau 10 phút</p>
+        </div>
+        <div className="panel">
+          <p className="tag">Ca còn lại hôm nay</p>
+          <p className="big">
+            {remaining}
+            <small>ca</small>
+          </p>
+          <p className="mt-1 text-xs text-dq-mut">{confirmedToday.length} ca đã xác nhận trong ngày</p>
+        </div>
       </section>
 
-      {/* Từng chi nhánh */}
-      <div className="mt-8 space-y-6">
-        {branches.map((branch) => {
-          const courts = listCourts(branch.id, local.date);
-          const list = today.filter((b) => b.branch.id === branch.id);
-          return (
-            <section key={branch.id} className="rounded-2xl border border-zinc-200 bg-white p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-lg font-semibold">
-                  {branch.name}{" "}
-                  <span className="ml-1 rounded bg-zinc-100 px-1.5 py-0.5 text-xs font-medium text-zinc-600">
-                    {branch.is_public ? "Đang mở bán" : "Ẩn"}
-                  </span>
-                </h2>
-                <span className="text-sm text-zinc-500">Vai trò: {ROLE_LABEL[branch.role]}</span>
-              </div>
-
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                {courts.map((c) => {
-                  const mine = list.filter((b) => b.court_code === c.code && b.status === "CONFIRMED");
-                  const current = mine.find((b) => b.starts_at <= nowIso && nowIso < b.ends_at);
-                  const next = mine.find((b) => b.starts_at > nowIso);
+      <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_340px]">
+        <div className="space-y-4">
+          {/* Chờ xác nhận */}
+          <section className={`panel ${pending.length ? "warn" : ""}`}>
+            <div className="flex items-center justify-between">
+              <p className={`tag ${pending.length ? "text-dq-warn" : ""}`}>Đơn chờ xác nhận</p>
+              <span className="chip">{pending.length}</span>
+            </div>
+            {pending.length === 0 ? (
+              <p className="mt-2 text-sm text-dq-mut">Không có đơn nào đang chờ.</p>
+            ) : (
+              <ul className="mt-2 divide-y divide-dashed divide-dq-line">
+                {pending.map((b) => {
+                  const w = when(b);
+                  const expires = utcToLocal(b.hold_expires_at!, b.branch.timezone).time;
+                  const canEdit = CAN.bookings.includes(roleOf.get(b.branch.id)!);
                   return (
-                    <div
-                      key={c.id}
-                      className={`rounded-xl border p-3 text-sm ${current ? "border-emerald-600 bg-emerald-50" : "border-zinc-200"}`}
-                    >
-                      <p className="font-semibold">{c.code}</p>
-                      {current ? (
-                        <p className="text-emerald-800">
-                          Đang chơi · hết {utcToLocal(current.ends_at, branch.timezone).time}
+                    <li key={b.id} className="grid gap-3 py-3 sm:grid-cols-[1fr_auto]">
+                      <div className="text-sm">
+                        <p className="flex flex-wrap items-center gap-2">
+                          <span className="chip cyan">{b.court_code}</span>
+                          <span className="font-mono font-semibold">
+                            {WEEKDAY_SHORT[w.weekday]} {formatDateVi(w.date).slice(0, 5)} · {w.range}
+                          </span>
+                          <span className="font-mono font-semibold text-dq-cyan">{vnd(b.total_amount)}đ</span>
                         </p>
+                        <p className="mt-1">
+                          {b.customer_name} ·{" "}
+                          <a href={`tel:${b.customer_phone}`} className="font-mono">
+                            {b.customer_phone}
+                          </a>
+                        </p>
+                        <p className="text-xs text-dq-mut">
+                          <span className="font-mono">{b.code}</span> · nguồn {b.source} · giữ đến{" "}
+                          <span className="font-mono text-dq-warn">{expires}</span>
+                        </p>
+                      </div>
+                      {canEdit ? (
+                        <BookingActions id={b.id} canConfirm confirmAction={confirmAction} cancelAction={cancelAction} />
                       ) : (
-                        <p className="text-zinc-500">Trống</p>
+                        <span className="chip">Chỉ xem</span>
                       )}
-                      <p className="text-xs text-zinc-500">{next ? `Ca kế: ${when(next).range}` : "Không còn ca"}</p>
-                    </div>
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
+            )}
+          </section>
 
-              <h3 className="mt-5 text-sm font-semibold text-zinc-600">Lịch hôm nay</h3>
-              {list.length === 0 ? (
-                <p className="mt-1 text-sm text-zinc-500">Chưa có đơn.</p>
-              ) : (
-                <div className="mt-2 overflow-x-auto">
-                  <table className="w-full min-w-[36rem] text-sm">
-                    <thead className="text-left text-zinc-500">
-                      <tr>
-                        <th className="py-1 font-medium">Giờ</th>
-                        <th className="py-1 font-medium">Sân</th>
-                        <th className="py-1 font-medium">Khách</th>
-                        <th className="py-1 font-medium">Tiền</th>
-                        <th className="py-1 font-medium">Trạng thái</th>
-                        <th className="py-1 font-medium">Mã</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {list.map((b) => (
-                        <tr key={b.id} className="border-t border-zinc-100">
-                          <td className="py-1.5">{when(b).range}</td>
-                          <td>{b.court_code}</td>
-                          <td>
-                            {b.customer_name} <span className="text-zinc-500">{b.customer_phone}</span>
-                          </td>
-                          <td>{formatVnd(b.total_amount)}</td>
-                          <td>{b.status === "CONFIRMED" ? "Đã xác nhận" : "Đang giữ"}</td>
-                          <td className="font-mono text-xs">{b.code}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-          );
-        })}
-      </div>
-
-      {/* Sắp tới */}
-      <section className="mt-8">
-        <h2 className="text-lg font-semibold">Đã xác nhận · 7 ngày tới</h2>
-        {upcoming.length === 0 ? (
-          <p className="mt-2 text-sm text-zinc-500">Chưa có đơn.</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-zinc-100 rounded-2xl border border-zinc-200 bg-white">
-            {upcoming.map((b) => {
-              const w = when(b);
-              const canEdit = EDITORS.includes(roleOf.get(b.branch.id)!);
-              return (
-                <li key={b.id} className="grid gap-2 p-4 text-sm sm:grid-cols-[1fr_auto]">
-                  <div>
-                    <p className="font-semibold">
-                      {formatDateVi(w.date)} · {w.range} · {b.court_code} · {formatVnd(b.total_amount)}
-                    </p>
-                    <p className="text-zinc-600">
-                      {b.customer_name} · {b.customer_phone} · <span className="font-mono text-xs">{b.code}</span>
-                    </p>
+          {/* Trạng thái sân */}
+          {branches.map((branch) => {
+            const courts = allCourts.filter((c) => c.branch.id === branch.id);
+            const list = today.filter((b) => b.branch.id === branch.id);
+            return (
+              <section key={branch.id} className="panel">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <p className="tag">Chi nhánh {branch.code}</p>
+                    <span className={`chip ${branch.is_public ? "ok" : ""}`}>{branch.is_public ? "Mở bán" : "Ẩn"}</span>
                   </div>
-                  {canEdit && <BookingActions id={b.id} canConfirm={false} />}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-    </>
-  );
-}
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-dq-mut">{ROLE_LABEL[branch.role]}</span>
+                    <Link href={`/admin/day?branch=${branch.code}&date=${local.date}`} className="btn sm">
+                      Lịch ngày →
+                    </Link>
+                  </div>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+                  {courts.map((c) => {
+                    const mine = list.filter((b) => b.court_code === c.code && b.status === "CONFIRMED");
+                    const current = mine.find((b) => b.starts_at <= nowIso && nowIso < b.ends_at);
+                    const next = mine.find((b) => b.starts_at > nowIso);
+                    const maint = maintenanceNow.has(c.id);
+                    const left = current ? Math.round((Date.parse(current.ends_at) - now.getTime()) / 60000) : 0;
+                    return (
+                      <div
+                        key={c.id}
+                        className={`rounded-xl border p-3 ${
+                          maint
+                            ? "border-dq-bad/40 bg-dq-bad/5"
+                            : current
+                              ? "border-dq-ok/50 bg-dq-ok/5 shadow-[0_0_18px_rgba(61,220,151,0.12)]"
+                              : "border-dq-line bg-dq-bg/30"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-base font-semibold">{c.code}</span>
+                          <span className={`dot ${maint ? "bad" : current ? "" : "off"}`} />
+                        </div>
+                        {maint ? (
+                          <p className="mt-1 text-xs text-dq-bad">Bảo trì</p>
+                        ) : current ? (
+                          <>
+                            <p className="mt-1 truncate text-xs">{current.customer_name}</p>
+                            <p className="font-mono text-xs text-dq-ok">còn {left}′</p>
+                          </>
+                        ) : (
+                          <p className="mt-1 text-xs text-dq-mut">Trống</p>
+                        )}
+                        <p className="mt-1 font-mono text-[11px] text-dq-mut">{next ? `▸ ${when(next).range}` : "▸ hết ca"}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+                {list.length > 0 && (
+                  <div className="mt-3 overflow-x-auto">
+                    <table className="dq-table min-w-[34rem]">
+                      <thead>
+                        <tr>
+                          <th>Giờ</th>
+                          <th>Sân</th>
+                          <th>Khách</th>
+                          <th>Trạng thái</th>
+                          <th className="r">Tiền</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {list.map((b) => (
+                          <tr key={b.id}>
+                            <td className="font-mono text-dq-txt">{when(b).range}</td>
+                            <td className="font-mono">{b.court_code}</td>
+                            <td className="t">
+                              {b.customer_name} <span className="font-mono text-dq-mut">{b.customer_phone}</span>
+                            </td>
+                            <td>
+                              <span className={`chip ${b.status === "CONFIRMED" ? "ok" : "warn"}`}>
+                                {b.status === "CONFIRMED" ? "Đã xác nhận" : "Đang giữ"}
+                              </span>
+                            </td>
+                            <td className="v">{vnd(b.total_amount)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
 
-function Stat({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
-  return (
-    <div className={`rounded-xl border p-3 ${highlight ? "border-amber-300 bg-amber-50" : "border-zinc-200 bg-white"}`}>
-      <p className="text-xs text-zinc-500">{label}</p>
-      <p className="mt-1 text-xl font-bold">{value}</p>
-    </div>
+        <aside className="space-y-4">
+          <section className="panel accent">
+            <p className="tag">Thao tác nhanh</p>
+            <div className="mt-3 grid gap-2">
+              {canBook && (
+                <Link href={`/admin/day?date=${local.date}#quay`} className="btn primary justify-start">
+                  ＋ Tạo đơn tại quầy
+                </Link>
+              )}
+              {canBook && (
+                <Link href={`/admin/day?date=${local.date}#bao-tri`} className="btn justify-start">
+                  ⛔ Khóa sân bảo trì
+                </Link>
+              )}
+              <Link href="/admin/expenses" className="btn justify-start">
+                ₫ Ghi chi phí
+              </Link>
+              <Link href="/admin/reports" className="btn justify-start">
+                ▤ Báo cáo tháng
+              </Link>
+            </div>
+            <p className="mt-3 text-xs text-dq-mut">
+              Đổi sân, gia hạn, check-in QR và cảnh báo thiết bị có ở mốc M3–M4.
+            </p>
+          </section>
+
+          <section className="panel">
+            <div className="flex items-center justify-between">
+              <p className="tag">7 ngày tới · đã xác nhận</p>
+              <span className="chip">{upcoming.length}</span>
+            </div>
+            {upcoming.length === 0 ? (
+              <p className="mt-2 text-sm text-dq-mut">Chưa có đơn.</p>
+            ) : (
+              <ul className="mt-2">
+                {upcoming.slice(0, 12).map((b) => {
+                  const w = when(b);
+                  return (
+                    <li key={b.id} className="row">
+                      <span className="min-w-0 truncate">
+                        <span className="font-mono text-dq-txt">
+                          {WEEKDAY_SHORT[w.weekday]} {formatDateVi(w.date).slice(0, 5)}
+                        </span>{" "}
+                        · {b.court_code} · {b.customer_name}
+                      </span>
+                      <b>{w.range}</b>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </aside>
+      </div>
+    </>
   );
 }
 
 export default function TodayPage() {
   return (
-    <Suspense fallback={<p className="text-zinc-500">Đang tải…</p>}>
+    <Suspense fallback={<p className="py-10 text-center text-xs text-dq-mut">Đang tải …</p>}>
       <Today />
     </Suspense>
   );

@@ -8,6 +8,7 @@ import { newId } from "@/lib/crypto";
 import { BOOKING_WINDOW_DAYS, daySchedule, getBranchBySlug } from "@/lib/schedule";
 import { addDays, isValidDate, localNow, WEEKDAY_SHORT, weekdayOf } from "@/lib/time";
 import { BookingPicker } from "./BookingPicker";
+import { PublicShell } from "@/components/brand";
 
 export const metadata: Metadata = { title: "Đặt sân" };
 
@@ -40,11 +41,18 @@ async function Book({ params, searchParams }: { params: Promise<{ branch: string
 
   return (
     <>
-      <Link href={`/${branch.slug}`} className="text-sm text-emerald-700 hover:underline">
+      <Link href={`/${branch.slug}`} className="text-sm text-dq-mut hover:text-dq-cyan">
         ← {branch.name}
       </Link>
-      <h1 className="mt-3 text-2xl font-bold">Đặt sân</h1>
-      <p className="text-sm text-zinc-500">{branch.address}</p>
+      <div className="mt-3 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <p className="tag">Chi nhánh {branch.code} · Đặt sân</p>
+          <h1 className="mt-1 text-3xl font-extrabold tracking-tight italic sm:text-4xl">CHỌN GIỜ ĐÁNH</h1>
+        </div>
+        <span className="status">
+          <span className="dot pulse" /> Lịch cập nhật mỗi 15 giây
+        </span>
+      </div>
       <BookingPicker
         branch={{
           slug: branch.slug,
@@ -65,10 +73,12 @@ async function Book({ params, searchParams }: { params: Promise<{ branch: string
 
 export default function BookPage(props: PageProps<"/[branch]/book">) {
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 pb-40">
-      <Suspense fallback={<p className="text-zinc-500">Đang tải lịch…</p>}>
-        <Book params={props.params} searchParams={props.searchParams} />
-      </Suspense>
-    </main>
+    <PublicShell wide>
+      <div className="pb-32 sm:pb-0">
+        <Suspense fallback={<p className="text-center text-xs text-dq-mut">Đang tải lịch …</p>}>
+          <Book params={props.params} searchParams={props.searchParams} />
+        </Suspense>
+      </div>
+    </PublicShell>
   );
 }

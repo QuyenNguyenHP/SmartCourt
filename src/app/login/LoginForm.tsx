@@ -12,35 +12,37 @@ export function LoginForm() {
     <form action={action} className="space-y-4">
       <input type="hidden" name="next" value={next} />
       <label className="block">
-        <span className="text-sm font-medium">Email</span>
+        <span className="label">Email hoặc tên đăng nhập</span>
         <input
           name="email"
-          type="email"
+          type="text"
+          autoCapitalize="none"
+          spellCheck={false}
           autoComplete="username"
           required
           defaultValue={state.email}
-          className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+          className="field"
         />
       </label>
       <label className="block">
-        <span className="text-sm font-medium">Mật khẩu</span>
+        <span className="label">Mật khẩu</span>
         <input
           name="password"
           type="password"
           autoComplete="current-password"
           required
-          className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-base outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+          className="field"
         />
       </label>
       {state.error && (
-        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+        <p role="alert" className="alert bad">
           {state.error}
         </p>
       )}
       <button
         type="submit"
         disabled={pending}
-        className="w-full rounded-lg bg-emerald-700 px-4 py-2.5 font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+        className="btn primary lg w-full"
       >
         {pending ? "Đang đăng nhập…" : "Đăng nhập"}
       </button>

@@ -14,7 +14,7 @@ function safeNext(value: FormDataEntryValue | null): string {
 export async function loginAction(_prev: LoginState, formData: FormData): Promise<LoginState> {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
-  if (!email || !password) return { error: "Nhập email và mật khẩu.", email };
+  if (!email || !password) return { error: "Nhập tên đăng nhập và mật khẩu.", email };
 
   const result = await login(email, password);
   if (!result.ok) return { error: result.error, email };

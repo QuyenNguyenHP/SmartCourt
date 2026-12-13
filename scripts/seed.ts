@@ -10,6 +10,7 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DB_PATH, db, transaction } from "../src/lib/db";
 import { hashPassword, newId, newToken } from "../src/lib/crypto";
+import { upsertUser } from "./users";
 
 const reset = process.argv.includes("--reset");
 
@@ -127,11 +128,16 @@ async function main() {
     ).run(newId(), JSON.stringify({ branches: BRANCHES.map((b) => b.code) }), now);
   });
 
+  // Tài khoản quản trị nhanh cho máy dev (không tạo khi NODE_ENV=production).
+  const devAdmin = process.env.NODE_ENV !== "production";
+  if (devAdmin) await upsertUser("admin", "admin", "owner");
+
   const credFile = path.join(path.dirname(DB_PATH), "seed-credentials.txt");
   writeFileSync(
     credFile,
     [
       "# Tài khoản thử do scripts/seed.ts tạo. Chỉ dùng cho môi trường thử, không đưa lên git.",
+      ...(devAdmin ? ["admin\towner\tadmin"] : []),
       ...credentials.map((c, i) => `${c.email}\t${USERS[i].role}${USERS[i].branch ? ` ${USERS[i].branch}` : ""}\t${c.password}`),
       "",
     ].join("\n"),
