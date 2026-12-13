@@ -4,10 +4,11 @@ import type { Metadata } from "next";
 import { adminContext, branchesWith, CAN, pickBranch, sp1, vnd } from "@/lib/admin";
 import { db } from "@/lib/db";
 import { activeCameraDriver } from "@/lib/camera";
-import { courtCameraAction } from "../actions";
+import { branchProfile, listPhotos, MAX_PHOTOS } from "@/lib/branchProfile";
+import { branchInfoAction, branchPhotoEditAction, branchPhotoUploadAction, courtCameraAction } from "../actions";
 import { ActionForm } from "../ui";
 
-export const metadata: Metadata = { title: "Sân & camera" };
+export const metadata: Metadata = { title: "Sân & giới thiệu" };
 
 async function Courts({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
@@ -23,13 +24,15 @@ async function Courts({ searchParams }: { searchParams: Promise<Record<string, s
       .all(branch.id) as { id: string; code: string; name: string; has_camera: number; camera_fee_per_hour: number; camera_entity: string | null }[]
   ).map((c) => ({ ...c }));
   const cams = courts.filter((c) => c.has_camera).length;
+  const profile = branchProfile(branch.id)!;
+  const photos = listPhotos(branch.id);
 
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="tag">Cấu hình · Chi nhánh {branch.code}</p>
-          <h1 className="mt-1 text-2xl font-bold">Sân & camera</h1>
+          <h1 className="mt-1 text-2xl font-bold">Sân, camera & giới thiệu</h1>
         </div>
         {allowed.length > 1 && (
           <div className="flex gap-2">
@@ -92,6 +95,77 @@ async function Courts({ searchParams }: { searchParams: Promise<Record<string, s
         Phụ phí cộng vào giá từng giờ của sân và hiện cho khách khi chọn sân. Đơn đã đặt giữ nguyên giá cũ. Máy ghi:{" "}
         {activeCameraDriver().name === "homeassistant" ? "Home Assistant" : "giả lập (chưa cấu hình HA_URL, HA_TOKEN)"}.
       </p>
+
+      <section className="mt-8" id="gioi-thieu">
+        <p className="tag">Trang chủ</p>
+        <h2 className="mt-1 text-xl font-bold">Giới thiệu chi nhánh</h2>
+        <p className="mt-1 text-sm text-dq-mut">
+          Hiện ở cuối trang chủ{" "}
+          <Link href="/#gioi-thieu" className="text-dq-cyan hover:underline">
+            (xem)
+          </Link>
+          . Chi nhánh phải đang mở bán công khai.
+        </p>
+        <div className="mt-3 grid gap-3 lg:grid-cols-[1.2fr_1fr]">
+          <ActionForm action={branchInfoAction} className="panel grid gap-2 sm:grid-cols-2" keepValues>
+            <input type="hidden" name="branchId" value={branch.id} />
+            <label className="sm:col-span-2">
+              <span className="label">Địa chỉ</span>
+              <input name="address" defaultValue={profile.address ?? ""} maxLength={200} placeholder="123 Đường ABC, Phường X, TP. Y" className="field" />
+            </label>
+            <label>
+              <span className="label">Hotline</span>
+              <input name="hotline" defaultValue={profile.hotline ?? ""} maxLength={20} placeholder="0900 000 000" className="field font-mono" />
+            </label>
+            <label>
+              <span className="label">Liên kết Google Maps</span>
+              <input name="mapUrl" defaultValue={profile.map_url ?? ""} maxLength={500} placeholder="https://maps.app.goo.gl/…" className="field" />
+            </label>
+            <label className="sm:col-span-2">
+              <span className="label">Giới thiệu</span>
+              <textarea name="description" defaultValue={profile.description ?? ""} maxLength={1500} rows={4} placeholder="Sân trong nhà, mặt sân tiêu chuẩn thi đấu, đèn LED chống chói…" className="field" />
+            </label>
+            <label className="sm:col-span-2">
+              <span className="label">Tiện ích (mỗi dòng một mục)</span>
+              <textarea name="amenities" defaultValue={profile.amenities.join("\n")} maxLength={800} rows={4} placeholder={"Bãi giữ xe miễn phí\nCho thuê vợt, bóng\nNước uống, phòng thay đồ"} className="field" />
+            </label>
+            <button className="btn primary sm:col-span-2">Lưu giới thiệu</button>
+          </ActionForm>
+
+          <div className="panel">
+            <div className="flex items-center justify-between">
+              <p className="tag">Ảnh sân</p>
+              <span className="font-mono text-xs text-dq-mut">
+                {photos.length}/{MAX_PHOTOS}
+              </span>
+            </div>
+            <ActionForm action={branchPhotoUploadAction} className="mt-2 grid gap-2" resetOnOk>
+              <input type="hidden" name="branchId" value={branch.id} />
+              <input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required className="field py-1.5 text-sm" />
+              <input name="caption" maxLength={120} placeholder="Chú thích (không bắt buộc)" className="field py-1.5 text-sm" />
+              <button className="btn sm primary">Tải ảnh lên</button>
+              <p className="text-xs text-dq-mut">JPG, PNG hoặc WebP, tối đa 5 MB mỗi ảnh, 5 ảnh mỗi lần. Ảnh đầu tiên là ảnh lớn trên trang chủ.</p>
+            </ActionForm>
+            <ul className="mt-3 grid gap-2">
+              {photos.map((p, i) => (
+                <li key={p.id}>
+                  <ActionForm action={branchPhotoEditAction} className="flex items-center gap-2" keepValues>
+                    <input type="hidden" name="photoId" value={p.id} />
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={`/api/branch-photos/${p.id}`} alt="" className="h-12 w-16 shrink-0 rounded-md border border-dq-line object-cover" />
+                    <input name="caption" defaultValue={p.caption ?? ""} maxLength={120} placeholder="Chú thích" className="field min-w-0 flex-1 py-1 text-sm" />
+                    <button name="op" value="save" className="btn sm" title="Lưu chú thích">Lưu</button>
+                    <button name="op" value="up" className="btn sm" disabled={i === 0} title="Đưa lên" aria-label="Đưa lên">↑</button>
+                    <button name="op" value="down" className="btn sm" disabled={i === photos.length - 1} title="Đưa xuống" aria-label="Đưa xuống">↓</button>
+                    <button name="op" value="delete" className="btn sm text-dq-bad" title="Xóa ảnh" aria-label="Xóa ảnh">✕</button>
+                  </ActionForm>
+                </li>
+              ))}
+              {photos.length === 0 && <li className="text-sm text-dq-mut">Chưa có ảnh. Trang chủ đang dùng hình minh họa.</li>}
+            </ul>
+          </div>
+        </div>
+      </section>
     </>
   );
 }

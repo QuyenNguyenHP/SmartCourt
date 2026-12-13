@@ -73,7 +73,8 @@ src/proxy.ts        Chặn nhanh /admin khi chưa đăng nhập
 - [x] M2: giao diện DQ Tech; trang Hôm nay, lịch tháng, lịch ngày có tên khách; đơn tại quầy; khóa / mở khóa bảo trì; xác nhận đơn ghi nhận tiền (tiền mặt / chuyển khoản / thẻ); nhập chi phí (xóa mềm); báo cáo tháng theo chuỗi, chi nhánh, sân (giờ bán được, lấp đầy, doanh thu, chi phí trực tiếp, chi phí chung phân bổ theo giờ bán được, lợi nhuận, biên, tiền thực thu); bản đồ nhiệt thứ × giờ; xuất CSV
 - [x] Lịch cố định: khách thuê theo tháng / năm (chọn thứ, giờ, khoảng ngày; giá theo bảng hoặc trọn gói; đã thu / chưa thu). Mỗi buổi là đơn đã xác nhận, coi như khách đã đến chơi; dừng lịch từ một ngày bất kỳ.
 - [x] M3 (phần thanh toán): chuyển khoản VietQR qua payOS, webhook có kiểm tra chữ ký tự xác nhận đơn, tra cứu dự phòng khi mất webhook, danh sách cần đối soát (sai tiền, trả trễ, trả hai lần, đơn đã hủy)
-- [x] Sân có camera: cấu hình sân camera và phụ phí (Quản trị → Sân & camera), khách thấy 🎥 và giá khi chọn sân, đồng ý ghi hình khi đặt. Vé có **mã camera** chỉ hiệu lực trong giờ đã đặt; khách mở `/cam`, nhập mã để tự bắt đầu ghi, dừng ghi, chụp ảnh (camera không bao giờ tự ghi); tải video, ảnh trên trang vé trong 48 giờ rồi tự xóa. Điều khiển camera qua Home Assistant, chưa cấu hình thì chạy máy ghi giả lập
+- [x] Sân có camera: cấu hình sân camera và phụ phí (Quản trị → Sân & giới thiệu), khách thấy 🎥 và giá khi chọn sân, đồng ý ghi hình khi đặt. Vé có **mã camera** chỉ hiệu lực trong giờ đã đặt; khách mở `/cam`, nhập mã để tự bắt đầu ghi, dừng ghi, chụp ảnh (camera không bao giờ tự ghi); tải video, ảnh trên trang vé trong 48 giờ rồi tự xóa. Điều khiển camera qua Home Assistant, chưa cấu hình thì chạy máy ghi giả lập
+- [x] Giới thiệu sân ở cuối trang chủ: mô tả, địa chỉ, hotline, giờ mở cửa, tiện ích, nút chỉ đường và bộ ảnh sân (bấm để xem lớn). Sửa và tải ảnh tại Quản trị → Sân & giới thiệu; ảnh lưu trong `data/branch-photos/`
 - [ ] Sân camera tiếp theo: thử với Home Assistant và camera thật, quay góc (PTZ) bằng mã, xem trực tiếp, kho video S3
 - [ ] M3 (phát vé QR vào sân) → M6: theo kế hoạch
 
@@ -98,7 +99,7 @@ Chưa cấu hình thì hệ thống chạy **chế độ thử**: trang đơn hi
 
 ## Sân có camera
 
-- Bật camera, phụ phí và tên camera trong Home Assistant cho từng sân tại **Quản trị → Sân & camera** (chủ chuỗi, quản lý).
+- Bật camera, phụ phí và tên camera trong Home Assistant cho từng sân tại **Quản trị → Sân & giới thiệu** (chủ chuỗi, quản lý).
 - Mỗi đơn đã xác nhận trên sân camera có **mã camera** (dạng `XXXX-XXXX`) trên vé, chỉ dùng được từ giờ bắt đầu tới giờ kết thúc. Khách đặt tại quầy thì nhân viên đọc mã ở cột "Mã camera" trên trang **Hôm nay**.
 - Khách mở `/cam`, nhập mã: **Bắt đầu ghi / Dừng ghi / Chụp ảnh**, bao nhiêu lần cũng được. Camera không tự ghi; hết giờ mà chưa dừng thì tự dừng. Nhập sai mã 10 lần trong 10 phút thì bị tạm khóa.
 - Video, ảnh tải trên trang vé (hoặc trên /cam khi mã còn hiệu lực) tới 48 giờ sau giờ chơi, rồi tự xóa. Lưu ở `data/recordings/` (đổi bằng `SMARTCOURT_VIDEO_DIR`), không đưa vào git.

@@ -19,6 +19,7 @@ import { resolveReviewItem } from "@/lib/payments";
 import { BookingError, getBranchById } from "@/lib/schedule";
 import { db } from "@/lib/db";
 import { newId } from "@/lib/crypto";
+import { addPhotos, deletePhoto, photoBranch, saveBranchInfo, updatePhoto } from "@/lib/branchProfile";
 import { isValidDate, isValidTime, zonedToUtc } from "@/lib/time";
 
 export type AdminActionState = { error?: string; ok?: string; nonce?: string };
@@ -284,3 +285,52 @@ export async function courtCameraAction(_prev: AdminActionState, form: FormData)
   });
 }
 
+
+// ---------- Giới thiệu chi nhánh (trang chủ) ----------
+
+function branchFor(ctx: Awaited<ReturnType<typeof adminContext>>, branchId: string) {
+  requireRole(ctx, branchId, CAN.courts);
+  return branchId;
+}
+
+export async function branchInfoAction(_prev: AdminActionState, form: FormData): Promise<AdminActionState> {
+  return run(async () => {
+    const ctx = await adminContext();
+    const branchId = branchFor(ctx, get(form, "branchId"));
+    saveBranchInfo(branchId, {
+      address: get(form, "address"),
+      hotline: get(form, "hotline"),
+      mapUrl: get(form, "mapUrl"),
+      description: String(form.get("description") ?? ""),
+      amenities: String(form.get("amenities") ?? ""),
+    });
+    return "Đã lưu thông tin giới thiệu.";
+  });
+}
+
+export async function branchPhotoUploadAction(_prev: AdminActionState, form: FormData): Promise<AdminActionState> {
+  return run(async () => {
+    const ctx = await adminContext();
+    const branchId = branchFor(ctx, get(form, "branchId"));
+    const files = form.getAll("photos").filter((f): f is File => f instanceof File);
+    const n = await addPhotos(branchId, files, get(form, "caption"));
+    return `Đã tải lên ${n} ảnh.`;
+  });
+}
+
+export async function branchPhotoEditAction(_prev: AdminActionState, form: FormData): Promise<AdminActionState> {
+  return run(async () => {
+    const ctx = await adminContext();
+    const id = get(form, "photoId");
+    const p = photoBranch(id);
+    if (!p) throw new BookingError("INVALID_INPUT", "Không tìm thấy ảnh.");
+    branchFor(ctx, p.branch_id);
+    const op = get(form, "op");
+    if (op === "delete") {
+      deletePhoto(id);
+      return "Đã xóa ảnh.";
+    }
+    updatePhoto(id, get(form, "caption"), op === "up" || op === "down" ? op : null);
+    return "Đã lưu.";
+  });
+}

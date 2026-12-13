@@ -9,7 +9,7 @@ const ITEMS = [
   { href: "/admin/series", label: "Lịch cố định" },
   { href: "/admin/reports", label: "Báo cáo" },
   { href: "/admin/expenses", label: "Chi phí" },
-  { href: "/admin/courts", label: "Sân & camera" },
+  { href: "/admin/courts", label: "Sân & giới thiệu" },
 ];
 
 export function AdminNav() {

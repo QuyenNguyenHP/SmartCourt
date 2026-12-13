@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { CourtArt, PublicShell } from "@/components/brand";
 import { branchDetails, getPublicBranches } from "@/lib/queries";
+import { BranchIntro } from "./BranchIntro";
 import { Lookup } from "./Lookup";
 
 async function Choices() {
@@ -36,7 +37,7 @@ export default function Home() {
   return (
     <PublicShell wide>
       {/* Hero */}
-      <section className="grid items-center gap-8 pt-4 md:grid-cols-[1.25fr_1fr] md:pt-10">
+      <section className="grid items-center gap-8 overflow-x-clip pt-4 md:grid-cols-[1.25fr_1fr] md:pt-10">
         <div className="rise">
           <p className="tag">Pickleball · Đặt sân online</p>
           <h1 className="mt-3 text-[44px] leading-[0.95] font-extrabold tracking-tight italic sm:text-[64px]">
@@ -58,7 +59,7 @@ export default function Home() {
       <Lookup />
 
       {/* Cách đặt */}
-      <section className="mt-14 mb-6" id="cach-dat">
+      <section className="mt-14" id="cach-dat">
         <p className="tag">3 bước</p>
         <h2 className="mt-1 text-2xl font-extrabold tracking-tight">Đặt sân nhanh như một cú dink</h2>
         <ol className="mt-5 grid gap-4 sm:grid-cols-3">
@@ -71,6 +72,10 @@ export default function Home() {
           ))}
         </ol>
       </section>
+
+      <Suspense fallback={<p className="py-10 text-center text-xs text-dq-mut">Đang tải …</p>}>
+        <BranchIntro />
+      </Suspense>
     </PublicShell>
   );
 }
